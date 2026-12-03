@@ -17,9 +17,11 @@ subprojects {
 }
 
 subprojects {
+    // Older plugins (isar_flutter_libs) ship without a namespace and with a low
+    // compileSdk, which current AGP rejects.
     plugins.withId("com.android.library") {
-        extensions.configure<com.android.build.gradle.LibraryExtension>("android") {
-            compileSdk = 35
+        extensions.configure<com.android.build.api.dsl.LibraryExtension>("android") {
+            compileSdk = 36
             if (name == "isar_flutter_libs") {
                 namespace = "dev.isar.isar_flutter_libs"
             }
