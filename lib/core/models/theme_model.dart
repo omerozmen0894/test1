@@ -72,7 +72,7 @@ class AppThemes {
 
   static const midnight = MazeTheme(
     id: 'midnight',
-    name: 'Gece Yarisi',
+    name: 'Gece Yarısı',
     emoji: '\u{1F319}',
     isPremium: true,
     primary: Color(0xFFA78BFA),
@@ -86,7 +86,7 @@ class AppThemes {
 
   static const sunset = MazeTheme(
     id: 'sunset',
-    name: 'Gun Batimi',
+    name: 'Gün Batımı',
     emoji: '\u{1F305}',
     isPremium: true,
     primary: Color(0xFFEA580C),

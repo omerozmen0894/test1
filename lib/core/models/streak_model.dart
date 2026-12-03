@@ -40,20 +40,50 @@ class StreakData {
     );
   }
 
+  /// Parses 'YYYY-MM-DD' as a UTC date so daylight saving changes never
+  /// make two neighbouring days look 23 hours apart.
+  static DateTime? _day(String key) {
+    final parts = key.split('-');
+    if (parts.length != 3) return null;
+    final y = int.tryParse(parts[0]);
+    final m = int.tryParse(parts[1]);
+    final d = int.tryParse(parts[2]);
+    if (y == null || m == null || d == null) return null;
+    return DateTime.utc(y, m, d);
+  }
+
   static int _calcStreak(List<String> days) {
-    if (days.isEmpty) return 0;
-    final sorted = [...days]..sort((a, b) => b.compareTo(a));
-    int streak = 1;
-    for (int i = 0; i < sorted.length - 1; i++) {
-      final a = DateTime.parse(sorted[i]);
-      final b = DateTime.parse(sorted[i + 1]);
-      if (a.difference(b).inDays == 1) {
+    final dates = days.map(_day).whereType<DateTime>().toSet().toList()
+      ..sort((a, b) => b.compareTo(a));
+    if (dates.isEmpty) return 0;
+    var streak = 1;
+    for (var i = 0; i < dates.length - 1; i++) {
+      if (dates[i].difference(dates[i + 1]).inDays == 1) {
         streak++;
       } else {
         break;
       }
     }
     return streak;
+  }
+
+  /// The stored streak only counts while the last finished day is today or
+  /// yesterday; after a missed day it is shown as 0 again.
+  StreakData live([DateTime? now]) {
+    final today = now ?? DateTime.now();
+    final todayUtc = DateTime.utc(today.year, today.month, today.day);
+    final dates = completedDays.map(_day).whereType<DateTime>().toList()
+      ..sort((a, b) => b.compareTo(a));
+    if (dates.isEmpty) return this;
+    final gap = todayUtc.difference(dates.first).inDays;
+    final current = gap <= 1 ? _calcStreak(completedDays) : 0;
+    if (current == currentStreak) return this;
+    return StreakData(
+      currentStreak: current,
+      bestStreak: bestStreak < current ? current : bestStreak,
+      completedDays: completedDays,
+      unlockedBadges: unlockedBadges,
+    );
   }
 
   static List<BadgeInfo> _checkBadges(

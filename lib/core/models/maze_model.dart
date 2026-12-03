@@ -9,6 +9,20 @@ extension DirectionExt on Direction {
       switch (this) { Direction.up => -1, Direction.down => 1, _ => 0 };
   int get dc =>
       switch (this) { Direction.left => -1, Direction.right => 1, _ => 0 };
+
+  Direction get opposite => switch (this) {
+        Direction.up => Direction.down,
+        Direction.down => Direction.up,
+        Direction.left => Direction.right,
+        Direction.right => Direction.left,
+      };
+
+  static Direction between(Cell from, Cell to) {
+    if (to.row < from.row) return Direction.up;
+    if (to.row > from.row) return Direction.down;
+    if (to.col < from.col) return Direction.left;
+    return Direction.right;
+  }
 }
 
 class Cell {
@@ -22,9 +36,17 @@ class Cell {
   @override
   int get hashCode => row * 1000 + col;
   Cell offset(int dr, int dc) => Cell(row + dr, col + dc);
+  Cell step(Direction d) => Cell(row + d.dr, col + d.dc);
+
+  bool isAdjacentTo(Cell other) =>
+      (row - other.row).abs() + (col - other.col).abs() == 1;
+
+  int distanceTo(Cell other) =>
+      (row - other.row).abs() + (col - other.col).abs();
 
   Map<String, int> toMap() => {'r': row, 'c': col};
-  factory Cell.fromMap(Map m) => Cell(m['r'] as int, m['c'] as int);
+  factory Cell.fromMap(Map m) =>
+      Cell((m['r'] as num).toInt(), (m['c'] as num).toInt());
 
   @override
   String toString() => '($row,$col)';
@@ -40,6 +62,10 @@ class MazeConfig {
   final bool isCustom;
   final String? customId;
 
+  /// A known full route from [start] to [end] (not serialized). Generated
+  /// levels always carry one so hints and item placement never need a search.
+  final List<Cell>? solution;
+
   const MazeConfig({
     required this.size,
     required this.start,
@@ -49,12 +75,23 @@ class MazeConfig {
     this.isDaily = false,
     this.isCustom = false,
     this.customId,
+    this.solution,
   });
 
   int get totalCells => size * size - walls.length;
   bool isWall(Cell c) => walls.contains(c);
-  bool isValid(Cell c) =>
-      c.row >= 0 && c.row < size && c.col >= 0 && c.col < size && !isWall(c);
+  bool inBounds(Cell c) =>
+      c.row >= 0 && c.row < size && c.col >= 0 && c.col < size;
+  bool isValid(Cell c) => inBounds(c) && !isWall(c);
+
+  Iterable<Cell> get openCells sync* {
+    for (var r = 0; r < size; r++) {
+      for (var c = 0; c < size; c++) {
+        final cell = Cell(r, c);
+        if (!isWall(cell)) yield cell;
+      }
+    }
+  }
 
   Map<String, dynamic> toMap() => {
         'size': size,
@@ -67,13 +104,15 @@ class MazeConfig {
       };
 
   factory MazeConfig.fromMap(Map<String, dynamic> m) => MazeConfig(
-        size: m['size'],
-        start: Cell.fromMap(m['start']),
-        end: Cell.fromMap(m['end']),
-        walls: (m['walls'] as List).map((w) => Cell.fromMap(w)).toList(),
-        levelNumber: m['levelNumber'],
-        isCustom: m['isCustom'] ?? false,
-        customId: m['customId'],
+        size: (m['size'] as num).toInt(),
+        start: Cell.fromMap(m['start'] as Map),
+        end: Cell.fromMap(m['end'] as Map),
+        walls: ((m['walls'] as List?) ?? const [])
+            .map((w) => Cell.fromMap(w as Map))
+            .toList(),
+        levelNumber: (m['levelNumber'] as num?)?.toInt() ?? 0,
+        isCustom: m['isCustom'] == true,
+        customId: m['customId'] as String?,
       );
 }
 
@@ -126,7 +165,10 @@ class GameState {
         ],
       );
     }
+    if (!head.isAdjacentTo(target)) return null;
     if (inPath(target)) return null;
+    // The target cell has to be the very last cell of the route.
+    if (target == maze.end && path.length + 1 != maze.totalCells) return null;
     final newPath = [...path, target];
     final won = target == maze.end && newPath.length == maze.totalCells;
     return copyWith(

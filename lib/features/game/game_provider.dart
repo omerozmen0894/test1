@@ -22,7 +22,7 @@ List<int> _parseCompletedLevels(List<String> raw) {
   return levels;
 }
 
-Future<List<int>> _loadCompletedLevelNumbers(String uid) async {
+Future<List<int>> loadCompletedLevelNumbers(String uid) async {
   final prefs = await SharedPreferences.getInstance();
   final userLevels = _parseCompletedLevels(
     prefs.getStringList(_completedLevelsKey(uid)) ?? const [],
@@ -40,7 +40,7 @@ Future<void> saveCompletedLevelFallback({
 }) async {
   if (levelNumber <= 0) return;
   final prefs = await SharedPreferences.getInstance();
-  final levels = (await _loadCompletedLevelNumbers(uid)).toSet()
+  final levels = (await loadCompletedLevelNumbers(uid)).toSet()
     ..add(levelNumber);
   final values = levels.toList()..sort();
   final encoded = values.map((level) => level.toString()).toList();
@@ -91,7 +91,7 @@ final completedLevelsProvider =
     StreamProvider<List<LevelProgress>>((ref) async* {
   final isar = ref.watch(isarProvider);
   final uid = ref.watch(currentUidProvider);
-  final fallbackLevels = await _loadCompletedLevelNumbers(uid);
+  final fallbackLevels = await loadCompletedLevelNumbers(uid);
   if (isar == null) {
     yield _mergeProgress(uid, const [], fallbackLevels);
     return;

@@ -32,7 +32,7 @@ class WeeklyEventService {
     final prefs = await SharedPreferences.getInstance();
     return WeeklyEventSnapshot(
       weekKey: _weekKey(),
-      titleTr: 'Haftalik yildiz avı',
+      titleTr: 'Haftalık yıldız avı',
       titleEn: 'Weekly star hunt',
       progress: prefs.getInt(_key(uid, 'stars')) ?? 0,
       target: targetStars,

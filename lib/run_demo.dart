@@ -386,7 +386,7 @@ class _GuideCard extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     return Positioned.fill(
       child: Container(
-        color: Colors.black.withOpacity(0.18),
+        color: Colors.black.withValues(alpha: 0.18),
         alignment: Alignment.topCenter,
         padding: const EdgeInsets.fromLTRB(20, 86, 20, 20),
         child: ConstrainedBox(
@@ -501,7 +501,7 @@ class _RankingPanel extends StatelessWidget {
         decoration: BoxDecoration(
           color: scheme.surface,
           borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: scheme.outline.withOpacity(0.14)),
+          border: Border.all(color: scheme.outline.withValues(alpha: 0.14)),
         ),
         child: Column(
           mainAxisSize: compact ? MainAxisSize.min : MainAxisSize.max,
@@ -521,7 +521,7 @@ class _RankingPanel extends StatelessWidget {
             if (visible.isEmpty)
               Text(
                 'İlk biten bölüm burada görünecek.',
-                style: TextStyle(color: scheme.onSurface.withOpacity(0.55)),
+                style: TextStyle(color: scheme.onSurface.withValues(alpha: 0.55)),
               )
             else
               ...visible.map((score) {
@@ -597,7 +597,7 @@ class _Stat extends StatelessWidget {
                   color: scheme.primary)),
           Text(label,
               style: TextStyle(
-                  fontSize: 12, color: scheme.onSurface.withOpacity(0.55))),
+                  fontSize: 12, color: scheme.onSurface.withValues(alpha: 0.55))),
         ],
       ),
     );

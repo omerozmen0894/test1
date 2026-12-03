@@ -2,22 +2,32 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../localization/app_localizations.dart';
+import '../providers/firebase_status_provider.dart';
 
 final authServiceProvider = Provider<AuthService>((ref) => AuthService());
 
 final authStateProvider = StreamProvider<User?>((ref) {
+  // Without Firebase (failed start-up, desktop) there is simply no user.
+  if (!ref.watch(firebaseReadyProvider)) return Stream.value(null);
   return ref.watch(authServiceProvider).authStateChanges;
 });
 
 final currentUidProvider = Provider<String>((ref) {
   final offlineMode = ref.watch(offlineModeProvider);
-  if (offlineMode) return 'local';
+  if (offlineMode || !ref.watch(firebaseReadyProvider)) return 'local';
   final user = ref.watch(authStateProvider).valueOrNull;
-  return user?.uid ?? FirebaseAuth.instance.currentUser?.uid ?? 'local';
+  if (user != null) return user.uid;
+  try {
+    return FirebaseAuth.instance.currentUser?.uid ?? 'local';
+  } catch (_) {
+    return 'local';
+  }
 });
 
 class AuthService {
-  final FirebaseAuth _auth = FirebaseAuth.instance;
+  // Looked up on use, so creating the service never throws when Firebase
+  // could not be initialised.
+  FirebaseAuth get _auth => FirebaseAuth.instance;
 
   Stream<User?> get authStateChanges => _auth.authStateChanges();
   User? get currentUser => _auth.currentUser;
@@ -37,7 +47,7 @@ class AuthService {
     if (cleanEmail.isEmpty || password.isEmpty) {
       throw FirebaseAuthException(
         code: 'missing-login-fields',
-        message: 'E-posta ve sifre zorunlu.',
+        message: 'E-posta ve şifre zorunlu.',
       );
     }
     return _auth.signInWithEmailAndPassword(
@@ -56,13 +66,13 @@ class AuthService {
     if (cleanEmail.isEmpty || cleanPassword.isEmpty) {
       throw FirebaseAuthException(
         code: 'missing-register-fields',
-        message: 'E-posta ve sifre zorunlu.',
+        message: 'E-posta ve şifre zorunlu.',
       );
     }
     if (cleanPassword.length < 6) {
       throw FirebaseAuthException(
         code: 'weak-password',
-        message: 'Sifre en az 6 karakter olmali.',
+        message: 'Şifre en az 6 karakter olmalı.',
       );
     }
     final credential = await _auth.createUserWithEmailAndPassword(

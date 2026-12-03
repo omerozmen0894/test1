@@ -64,14 +64,14 @@ class IAPScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Magaza'),
+        title: const Text('Mağaza'),
         centerTitle: true,
       ),
       body: const Center(
         child: Padding(
           padding: EdgeInsets.all(24),
           child: Text(
-            'Bu surumde uygulama ici satin alma bulunmuyor.',
+            'Bu sürümde uygulama içi satın alma bulunmuyor.',
             textAlign: TextAlign.center,
           ),
         ),

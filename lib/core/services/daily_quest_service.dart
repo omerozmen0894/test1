@@ -36,7 +36,7 @@ class DailyQuestService {
       quests: [
         DailyQuest(
           id: 'complete_2',
-          titleTr: '2 bolum tamamla',
+          titleTr: '2 bölüm tamamla',
           titleEn: 'Complete 2 levels',
           progress: completedLevels,
           target: 2,
@@ -45,7 +45,7 @@ class DailyQuestService {
         ),
         DailyQuest(
           id: 'no_hint_1',
-          titleTr: '1 bolumu ipucusuz bitir',
+          titleTr: '1 bölümü ipucusuz bitir',
           titleEn: 'Win 1 level without hints',
           progress: noHintWins,
           target: 1,
@@ -54,7 +54,7 @@ class DailyQuestService {
         ),
         DailyQuest(
           id: 'stars_6',
-          titleTr: '6 yildiz topla',
+          titleTr: '6 yıldız topla',
           titleEn: 'Earn 6 stars',
           progress: stars,
           target: 6,

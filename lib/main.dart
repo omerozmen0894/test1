@@ -15,28 +15,32 @@ import 'core/database/progress_model.dart';
 import 'core/localization/app_localizations.dart';
 import 'core/providers/firebase_status_provider.dart';
 import 'core/providers/isar_provider.dart';
+import 'core/providers/settings_provider.dart';
 import 'core/services/ad_service.dart';
 import 'core/services/play_games_service.dart';
+import 'core/services/sound_service.dart';
+import 'core/ui/game_theme.dart';
+import 'core/ui/game_widgets.dart';
 import 'firebase_options.dart';
 import 'features/auth/auth_screen.dart';
+
+var _appStarted = false;
 
 void main() {
   runZonedGuarded(() async {
     WidgetsFlutterBinding.ensureInitialized();
 
     await SystemChrome.setPreferredOrientations(DeviceOrientation.values);
+    SystemChrome.setSystemUIOverlayStyle(gameOverlayStyle);
 
-    SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
-      statusBarColor: Colors.transparent,
-      statusBarIconBrightness: Brightness.dark,
-    ));
-
-    final Isar? isar;
-    if (defaultTargetPlatform == TargetPlatform.iOS) {
-      isar = null;
-    } else {
-      final dir = await getApplicationDocumentsDirectory();
-      isar = await _openStore(dir.path);
+    Isar? isar;
+    if (defaultTargetPlatform != TargetPlatform.iOS && !kIsWeb) {
+      try {
+        final dir = await getApplicationDocumentsDirectory();
+        isar = await _openStore(dir.path);
+      } catch (error) {
+        debugPrint('Local database unavailable: $error');
+      }
     }
 
     var firebaseReady = false;
@@ -44,29 +48,34 @@ void main() {
       await Firebase.initializeApp(
         options: DefaultFirebaseOptions.currentPlatform,
       );
-      FirebaseDatabase.instance.setPersistenceEnabled(true);
       firebaseReady = true;
+      if (!kIsWeb) FirebaseDatabase.instance.setPersistenceEnabled(true);
     } catch (_) {
       // Desktop/debug builds can run without Firebase configuration.
     }
 
-    runApp(ProviderScope(
-      overrides: [
-        isarProvider.overrideWithValue(isar),
-        firebaseReadyProvider.overrideWithValue(firebaseReady),
-      ],
-      child: const _App(),
-    ));
+    _startApp(isar: isar, firebaseReady: firebaseReady);
   }, (error, stack) {
-    WidgetsFlutterBinding.ensureInitialized();
-    runApp(ProviderScope(
-      overrides: [
-        isarProvider.overrideWithValue(null),
-        firebaseReadyProvider.overrideWithValue(false),
-      ],
-      child: const _App(),
-    ));
+    // Never restart the whole app because some background task failed; that
+    // used to throw players back to the home screen. Only start a safe-mode
+    // app if the error happened before the app was running at all.
+    debugPrint('Uncaught error: $error\n$stack');
+    if (!_appStarted) {
+      WidgetsFlutterBinding.ensureInitialized();
+      _startApp(isar: null, firebaseReady: false);
+    }
   });
+}
+
+void _startApp({required Isar? isar, required bool firebaseReady}) {
+  _appStarted = true;
+  runApp(ProviderScope(
+    overrides: [
+      isarProvider.overrideWithValue(isar),
+      firebaseReadyProvider.overrideWithValue(firebaseReady),
+    ],
+    child: const _App(),
+  ));
 }
 
 Future<Isar?> _openStore(String directory) async {
@@ -100,10 +109,11 @@ class _AppState extends ConsumerState<_App> {
   @override
   void initState() {
     super.initState();
-    _postInit();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _postInit());
   }
 
   Future<void> _postInit() async {
+    unawaited(ref.read(soundServiceProvider).preload());
     try {
       await ref.read(playGamesProvider).signIn();
     } catch (_) {}
@@ -115,6 +125,11 @@ class _AppState extends ConsumerState<_App> {
   @override
   Widget build(BuildContext context) {
     final languageCode = ref.watch(languageCodeProvider);
+    // Keep the haptics switch from the settings in sync with the UI kit.
+    final haptics =
+        ref.watch(settingsProvider).valueOrNull?.hapticsEnabled ?? true;
+    GameHaptics.enabled = haptics;
+    final theme = buildGameTheme();
     return MaterialApp(
       title: 'Wrap Maze',
       debugShowCheckedModeBanner: false,
@@ -126,20 +141,10 @@ class _AppState extends ConsumerState<_App> {
         GlobalCupertinoLocalizations.delegate,
         GlobalWidgetsLocalizations.delegate,
       ],
-      themeMode: ThemeMode.system,
-      theme: _theme(Brightness.light),
-      darkTheme: _theme(Brightness.dark),
+      themeMode: ThemeMode.dark,
+      theme: theme,
+      darkTheme: theme,
       home: const AuthGate(),
     );
   }
-
-  ThemeData _theme(Brightness b) => ThemeData(
-        useMaterial3: true,
-        brightness: b,
-        colorScheme: ColorScheme.fromSeed(
-            seedColor: const Color(0xFF7C3AED), brightness: b),
-        scaffoldBackgroundColor: b == Brightness.dark
-            ? const Color(0xFF121212)
-            : const Color(0xFFF8F8F6),
-      );
 }
