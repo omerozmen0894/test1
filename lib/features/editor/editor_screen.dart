@@ -551,19 +551,19 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
                       child: GameButton(
                         onPressed:
                             editor.isSolvable ? () => _testPlay(editor) : null,
-                        color: GameColors.green,
-                        height: 56,
+                        color: GameColors.mint,
+                        glow: editor.isSolvable,
+                        height: 54,
                         padding: const EdgeInsets.symmetric(horizontal: 8),
                         child: FittedBox(
                           fit: BoxFit.scaleDown,
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              const Icon(Icons.play_arrow_rounded,
-                                  color: Colors.white, size: 30),
-                              const SizedBox(width: 4),
+                              const Icon(Icons.play_arrow_rounded, size: 24),
+                              const SizedBox(width: 6),
                               Text(l10n.t('editor_test'),
-                                  style: GameText.display(20)),
+                                  style: GameText.label(16)),
                             ],
                           ),
                         ),
@@ -577,18 +577,18 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
                             ? () => _save(editor)
                             : null,
                         color: GameColors.sky,
-                        height: 56,
+                        variant: GameButtonVariant.glass,
+                        height: 54,
                         padding: const EdgeInsets.symmetric(horizontal: 8),
                         child: FittedBox(
                           fit: BoxFit.scaleDown,
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              const Icon(Icons.save_rounded,
-                                  color: Colors.white, size: 22),
-                              const SizedBox(width: 4),
+                              const Icon(Icons.save_outlined, size: 20),
+                              const SizedBox(width: 6),
                               Text(l10n.t('editor_save'),
-                                  style: GameText.title(16)),
+                                  style: GameText.label(15)),
                             ],
                           ),
                         ),
@@ -602,7 +602,8 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
                             ? () => _publish(editor)
                             : null,
                         color: GameColors.purple,
-                        height: 56,
+                        variant: GameButtonVariant.glass,
+                        height: 54,
                         padding: const EdgeInsets.symmetric(horizontal: 8),
                         child: editor.isPublishing
                             ? const SizedBox.square(
@@ -835,12 +836,12 @@ class _ToolRow extends StatelessWidget {
                   GameHaptics.selection();
                   editor.setTool(t.$1);
                 },
-                color: t.$1 == editor.tool
-                    ? GameColors.yellow
-                    : GameColors.panelLight,
-                height: 58,
-                depth: 4,
-                radius: 16,
+                color: GameColors.accent,
+                variant: t.$1 == editor.tool
+                    ? GameButtonVariant.glass
+                    : GameButtonVariant.ghost,
+                height: 56,
+                radius: 14,
                 padding: const EdgeInsets.symmetric(horizontal: 2),
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
@@ -848,16 +849,16 @@ class _ToolRow extends StatelessWidget {
                     Icon(t.$2,
                         size: 22,
                         color: t.$1 == editor.tool
-                            ? GameColors.ink
-                            : Colors.white),
+                            ? GameColors.accent
+                            : GameColors.textSoft),
                     FittedBox(
                       fit: BoxFit.scaleDown,
                       child: Text(
                         t.$3,
                         style: GameText.label(11.5,
                             color: t.$1 == editor.tool
-                                ? GameColors.ink
-                                : Colors.white),
+                                ? GameColors.text
+                                : GameColors.textSoft),
                       ),
                     ),
                   ],
@@ -901,20 +902,20 @@ class _SizeChip extends StatelessWidget {
         height: 38,
         alignment: Alignment.center,
         decoration: BoxDecoration(
-          color: selected ? GameColors.yellow : GameColors.panelLight,
+          color: selected
+              ? GameColors.mint.withValues(alpha: 0.16)
+              : Colors.white.withValues(alpha: 0.04),
           borderRadius: BorderRadius.circular(12),
-          boxShadow: [
-            BoxShadow(
-              color: GameColors.edgeOf(
-                  selected ? GameColors.yellow : GameColors.panelLight),
-              offset: const Offset(0, 3),
-            ),
-          ],
+          border: Border.all(
+            color: selected
+                ? GameColors.mint.withValues(alpha: 0.75)
+                : Colors.white.withValues(alpha: 0.08),
+          ),
         ),
         child: Text(
           '$size',
-          style: GameText.display(18,
-              color: selected ? GameColors.ink : Colors.white),
+          style: GameText.number(16,
+              color: selected ? GameColors.text : GameColors.textSoft),
         ),
       ),
     );

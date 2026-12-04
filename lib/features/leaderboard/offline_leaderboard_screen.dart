@@ -90,8 +90,10 @@ class OfflineLeaderboardScreen extends ConsumerWidget {
                             child: Column(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                const Text('🏆',
-                                    style: TextStyle(fontSize: 52)),
+                                const GameIconTile(
+                                    icon: Icons.emoji_events_outlined,
+                                    color: GameColors.gold,
+                                    size: 56),
                                 const SizedBox(height: 8),
                                 Text(
                                     _tr(context, 'Henüz kayıt yok',
@@ -176,9 +178,9 @@ class _ScoreTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final medal = switch (rank) {
-      1 => '🥇',
-      2 => '🥈',
-      3 => '🥉',
+      1 => GameColors.gold,
+      2 => const Color(0xFFB8C4D6),
+      3 => const Color(0xFFE08A4B),
       _ => null,
     };
     final name = score.displayName.trim();
@@ -186,23 +188,17 @@ class _ScoreTile extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       radius: 18,
       color: isMe
-          ? GameColors.pink.withValues(alpha: 0.35)
-          : rank <= 3
-              ? GameColors.gold.withValues(alpha: 0.16)
-              : Colors.black.withValues(alpha: 0.22),
+          ? GameColors.accent.withValues(alpha: 0.08)
+          : Colors.white.withValues(alpha: 0.03),
       borderColor: isMe
-          ? GameColors.pink
-          : rank <= 3
-              ? GameColors.gold.withValues(alpha: 0.6)
-              : null,
+          ? GameColors.accent.withValues(alpha: 0.5)
+          : medal?.withValues(alpha: 0.35),
       child: Row(
         children: [
           SizedBox(
             width: 38,
             child: medal != null
-                ? Text(medal,
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(fontSize: 26))
+                ? Icon(Icons.military_tech_rounded, color: medal, size: 26)
                 : Text('$rank',
                     textAlign: TextAlign.center,
                     style: GameText.display(20, color: GameColors.textSoft)),
@@ -236,13 +232,22 @@ class _ScoreTile extends StatelessWidget {
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text('${score.totalCompleted}', style: GameText.display(20)),
+                  Text('${score.totalCompleted}', style: GameText.number(18)),
                   const SizedBox(width: 3),
                   Text(_tr(context, 'bölüm', 'levels'),
                       style: GameText.label(11, color: GameColors.textMuted)),
                 ],
               ),
-              Text('🔥 ${score.bestStreak}', style: GameText.label(12)),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.local_fire_department_rounded,
+                      color: GameColors.orange, size: 13),
+                  const SizedBox(width: 3),
+                  Text('${score.bestStreak}',
+                      style: GameText.number(12, color: GameColors.textSoft)),
+                ],
+              ),
             ],
           ),
         ],

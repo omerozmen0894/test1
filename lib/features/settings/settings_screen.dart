@@ -30,23 +30,13 @@ void _snack(BuildContext context, String text, {bool good = true}) {
   ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
     ..showSnackBar(SnackBar(
-      backgroundColor: good ? GameColors.panelLight : GameColors.red,
+      backgroundColor: good ? null : const Color(0xFF3A1622),
       content: Text(text, style: GameText.label(14)),
     ));
 }
 
-String _themeName(BuildContext context, MazeTheme theme) {
-  if (context.l10n.isTr) return theme.name;
-  return switch (theme.id) {
-    'classic' => 'Classic',
-    'ocean' => 'Ocean',
-    'forest' => 'Forest',
-    'midnight' => 'Midnight',
-    'sunset' => 'Sunset',
-    'neon' => 'Neon',
-    _ => theme.name,
-  };
-}
+String _themeName(BuildContext context, MazeTheme theme) =>
+    theme.label(context.l10n.isTr);
 
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
@@ -65,7 +55,7 @@ class SettingsScreen extends ConsumerWidget {
       actions: [CoinPill(coins: coins)],
       body: settings.when(
         loading: () => const Center(
-            child: CircularProgressIndicator(color: GameColors.yellow)),
+            child: CircularProgressIndicator()),
         error: (error, _) => Center(
             child: Text('$error', style: GameText.body(14))),
         data: (value) {
@@ -84,21 +74,35 @@ class SettingsScreen extends ConsumerWidget {
                 children: [
                   // ---------------------------------------------- profile
                   GamePanel(
-                    padding: const EdgeInsets.all(14),
-                    gradient: LinearGradient(colors: [
-                      GameColors.pink.withValues(alpha: 0.85),
-                      GameColors.purple.withValues(alpha: 0.85),
-                    ]),
+                    padding: const EdgeInsets.all(16),
+                    radius: 22,
+                    borderColor: GameColors.accent.withValues(alpha: 0.2),
                     child: Row(
                       children: [
-                        CircleAvatar(
-                          radius: 28,
-                          backgroundColor: Colors.white,
-                          child: Text(
-                            name.isEmpty
-                                ? '?'
-                                : name.characters.first.toUpperCase(),
-                            style: GameText.display(28, color: GameColors.pink),
+                        Container(
+                          width: 56,
+                          height: 56,
+                          padding: const EdgeInsets.all(2),
+                          decoration: const BoxDecoration(
+                            shape: BoxShape.circle,
+                            gradient: LinearGradient(
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                              colors: [GameColors.cyan, GameColors.purple],
+                            ),
+                          ),
+                          child: Container(
+                            decoration: const BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: Color(0xFF111A31),
+                            ),
+                            alignment: Alignment.center,
+                            child: Text(
+                              name.isEmpty
+                                  ? '?'
+                                  : name.characters.first.toUpperCase(),
+                              style: GameText.title(22),
+                            ),
                           ),
                         ),
                         const SizedBox(width: 12),
@@ -109,7 +113,7 @@ class SettingsScreen extends ConsumerWidget {
                               Text(name,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: GameText.display(22)),
+                                  style: GameText.title(18)),
                               Text(
                                 offlineMode || user == null
                                     ? l10n.t('local_player')
@@ -118,17 +122,14 @@ class SettingsScreen extends ConsumerWidget {
                                         : (user.email ?? l10n.t('no_email')),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: GameText.label(13,
-                                    color: Colors.white.withValues(alpha: 0.85)),
+                                style: GameText.body(12.5),
                               ),
                             ],
                           ),
                         ),
                         GameIconButton(
-                          icon: Icons.edit_rounded,
-                          color: Colors.white,
-                          iconColor: GameColors.pink,
-                          size: 42,
+                          icon: Icons.edit_outlined,
+                          size: 40,
                           tooltip: _tr(context, 'Adı değiştir', 'Change name'),
                           onPressed: () => _changeDisplayName(context, ref),
                         ),
@@ -213,12 +214,12 @@ class SettingsScreen extends ConsumerWidget {
                               onPressed: () => ref
                                   .read(languageCodeProvider.notifier)
                                   .setLanguage(option.$1),
-                              color: languageCode == option.$1
-                                  ? GameColors.yellow
-                                  : GameColors.panelLight,
-                              height: 48,
-                              depth: 4,
-                              radius: 16,
+                              color: GameColors.accent,
+                              variant: languageCode == option.$1
+                                  ? GameButtonVariant.glass
+                                  : GameButtonVariant.ghost,
+                              height: 46,
+                              radius: 14,
                               padding:
                                   const EdgeInsets.symmetric(horizontal: 6),
                               child: FittedBox(
@@ -227,8 +228,8 @@ class SettingsScreen extends ConsumerWidget {
                                   option.$2,
                                   style: GameText.label(14,
                                       color: languageCode == option.$1
-                                          ? GameColors.ink
-                                          : Colors.white),
+                                          ? GameColors.text
+                                          : GameColors.textSoft),
                                 ),
                               ),
                             ),
@@ -518,9 +519,8 @@ class _SectionTitle extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(4, 18, 4, 8),
-      child: Text(text.toUpperCase(),
-          style: GameText.title(15, color: GameColors.textSoft)),
+      padding: const EdgeInsets.fromLTRB(4, 24, 4, 10),
+      child: Text(upperCase(text, context.l10n.isTr), style: GameText.caps(11.5)),
     );
   }
 }
@@ -543,18 +543,7 @@ class _IconBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: 38,
-      height: 38,
-      decoration: BoxDecoration(
-        color: color,
-        borderRadius: BorderRadius.circular(12),
-        boxShadow: [
-          BoxShadow(color: GameColors.edgeOf(color), offset: const Offset(0, 3)),
-        ],
-      ),
-      child: Icon(icon, color: Colors.white, size: 22),
-    );
+    return GameIconTile(icon: icon, color: color, size: 38);
   }
 }
 
@@ -595,9 +584,10 @@ class _SettingsRow extends StatelessWidget {
                 children: [
                   Text(title,
                       style: GameText.label(15,
-                          color: danger ? GameColors.red : Colors.white)),
+                          color: danger ? GameColors.red : GameColors.text)),
                   if (subtitle != null)
-                    Text(subtitle!, style: GameText.body(12.5)),
+                    Text(subtitle!,
+                        style: GameText.body(12.5, color: GameColors.textMuted)),
                 ],
               ),
             ),
@@ -639,15 +629,8 @@ class _ToggleRow extends StatelessWidget {
         children: [
           _IconBadge(icon: icon, color: color),
           const SizedBox(width: 14),
-          Expanded(child: Text(title, style: GameText.label(16))),
-          Switch(
-            value: value,
-            activeThumbColor: Colors.white,
-            activeTrackColor: GameColors.mint,
-            inactiveThumbColor: Colors.white70,
-            inactiveTrackColor: Colors.black26,
-            onChanged: onChanged,
-          ),
+          Expanded(child: Text(title, style: GameText.label(15.5))),
+          Switch(value: value, onChanged: onChanged),
         ],
       ),
     );
@@ -676,13 +659,22 @@ class _ThemeCard extends StatelessWidget {
         padding: const EdgeInsets.all(8),
         decoration: BoxDecoration(
           color: selected
-              ? GameColors.yellow.withValues(alpha: 0.18)
-              : Colors.black.withValues(alpha: 0.22),
-          borderRadius: BorderRadius.circular(20),
+              ? theme.pathColor.withValues(alpha: 0.08)
+              : Colors.white.withValues(alpha: 0.03),
+          borderRadius: BorderRadius.circular(18),
           border: Border.all(
-            color: selected ? GameColors.yellow : Colors.white24,
-            width: selected ? 3 : 1.5,
+            color: selected
+                ? theme.pathColor.withValues(alpha: 0.8)
+                : Colors.white.withValues(alpha: 0.08),
+            width: selected ? 1.6 : 1,
           ),
+          boxShadow: [
+            if (selected)
+              BoxShadow(
+                color: theme.pathColor.withValues(alpha: 0.25),
+                blurRadius: 18,
+              ),
+          ],
         ),
         child: Column(
           children: [
@@ -711,21 +703,25 @@ class _ThemeCard extends StatelessWidget {
                   if (locked)
                     Container(
                       decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.45),
-                        borderRadius: BorderRadius.circular(14),
+                        color: const Color(0xFF02040A).withValues(alpha: 0.55),
+                        borderRadius: BorderRadius.circular(12),
                       ),
-                      child: const Icon(Icons.lock_rounded,
-                          color: Colors.white, size: 30),
+                      child: const Icon(Icons.lock_outline_rounded,
+                          color: GameColors.textSoft, size: 24),
                     ),
                   if (selected)
-                    const Positioned(
-                      right: 0,
-                      top: 0,
-                      child: CircleAvatar(
-                        radius: 12,
-                        backgroundColor: GameColors.yellow,
-                        child: Icon(Icons.check_rounded,
-                            size: 16, color: GameColors.ink),
+                    Positioned(
+                      right: 2,
+                      top: 2,
+                      child: Container(
+                        width: 20,
+                        height: 20,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: theme.pathColor,
+                        ),
+                        child: const Icon(Icons.check_rounded,
+                            size: 14, color: GameColors.ink),
                       ),
                     ),
                 ],
@@ -734,8 +730,9 @@ class _ThemeCard extends StatelessWidget {
             const SizedBox(height: 6),
             FittedBox(
               fit: BoxFit.scaleDown,
-              child: Text('${theme.emoji} ${_themeName(context, theme)}',
-                  style: GameText.label(13)),
+              child: Text(_themeName(context, theme),
+                  style: GameText.label(12.5,
+                      color: selected ? GameColors.text : GameColors.textSoft)),
             ),
           ],
         ),
@@ -768,34 +765,31 @@ class _CoinShopCard extends ConsumerWidget {
     final canUnlock = coins >= unlockCost && !premiumUnlocked;
     return GamePanel(
       padding: const EdgeInsets.all(14),
-      gradient: LinearGradient(colors: [
-        GameColors.orange.withValues(alpha: 0.9),
-        GameColors.pink.withValues(alpha: 0.85),
-      ]),
+      radius: 20,
+      borderColor: GameColors.gold.withValues(alpha: 0.25),
       child: Row(
         children: [
-          Icon(
-            premiumUnlocked ? Icons.verified_rounded : Icons.palette_rounded,
-            color: Colors.white,
-            size: 40,
+          GameIconTile(
+            icon: premiumUnlocked ? Icons.verified_outlined : Icons.palette_outlined,
+            color: GameColors.gold,
+            size: 44,
           ),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(_tr(context, 'Tema marketi', 'Theme shop'),
-                    style: GameText.display(20)),
+                Text(_tr(context, 'Tema mağazası', 'Theme shop'),
+                    style: GameText.title(16)),
                 Text(
                   premiumUnlocked
-                      ? _tr(context, 'Premium temalar açık!',
-                          'Premium themes unlocked!')
+                      ? _tr(context, 'Premium temalar açık.',
+                          'Premium themes unlocked.')
                       : _tr(
                           context,
-                          'Orman, Gece Yarısı, Gün Batımı ve Neon temalarını aç.',
-                          'Unlock Forest, Midnight, Sunset and Neon.'),
-                  style: GameText.label(12.5,
-                      color: Colors.white.withValues(alpha: 0.9)),
+                          'Zümrüt, Gece Yarısı, Gün Batımı ve Neon temalarını aç.',
+                          'Unlock Emerald, Midnight, Sunset and Neon.'),
+                  style: GameText.body(12.5),
                 ),
               ],
             ),
@@ -825,9 +819,10 @@ class _CoinShopCard extends ConsumerWidget {
                 _snack(context,
                     _tr(context, 'Premium temalar açıldı!', 'Premium themes unlocked!'));
               },
-              color: canUnlock ? GameColors.yellow : GameColors.panelLight,
-              height: 52,
-              radius: 16,
+              color: GameColors.gold,
+              variant: canUnlock ? GameButtonVariant.solid : GameButtonVariant.ghost,
+              height: 46,
+              radius: 14,
               padding: const EdgeInsets.symmetric(horizontal: 12),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
@@ -835,8 +830,8 @@ class _CoinShopCard extends ConsumerWidget {
                   const CoinIcon(size: 20),
                   const SizedBox(width: 4),
                   Text('$unlockCost',
-                      style: GameText.display(18,
-                          color: canUnlock ? GameColors.ink : Colors.white)),
+                      style: GameText.number(15,
+                          color: canUnlock ? GameColors.ink : GameColors.text)),
                 ],
               ),
             ),

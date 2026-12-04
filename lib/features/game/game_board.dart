@@ -24,55 +24,52 @@ class BoardEffects {
   double blastStart = -10;
   Cell? headFrom;
   double headMoveStart = -10;
+  Cell? flashCell;
+  double flashStart = -10;
 
-  static const headMoveDuration = 0.09;
+  static const headMoveDuration = 0.085;
+  static const flashDuration = 0.42;
 
   void burst(Cell cell, Color color, double now,
       {int count = 12, double speed = 1.6, bool stars = false}) {
     for (var i = 0; i < count; i++) {
       final a = _rng.nextDouble() * math.pi * 2;
-      final v = speed * (0.4 + _rng.nextDouble() * 0.8);
+      final v = speed * (0.35 + _rng.nextDouble() * 0.75);
       particles.add(BoardParticle(
         x: cell.col + 0.5,
         y: cell.row + 0.5,
         vx: math.cos(a) * v,
-        vy: math.sin(a) * v - 0.8,
-        color: i.isEven ? color : Color.lerp(color, Colors.white, 0.5)!,
-        size: stars ? 0.14 + _rng.nextDouble() * 0.08 : 0.1 + _rng.nextDouble() * 0.08,
+        vy: math.sin(a) * v - 0.6,
+        color: i.isEven ? color : Color.lerp(color, Colors.white, 0.45)!,
+        size: stars ? 0.13 + _rng.nextDouble() * 0.07 : 0.11 + _rng.nextDouble() * 0.07,
         born: now,
-        life: 0.55 + _rng.nextDouble() * 0.35,
-        star: stars,
+        life: 0.5 + _rng.nextDouble() * 0.35,
+        star: stars && i % 3 == 0,
       ));
     }
   }
 
-  void confetti(int size, double now) {
-    const colors = [
-      GameColors.yellow,
-      GameColors.pink,
-      GameColors.cyan,
-      GameColors.mint,
-      GameColors.orange,
-      GameColors.purple,
-    ];
-    for (var i = 0; i < 70; i++) {
+  /// Sparks rising over the whole board when a level is solved.
+  void confetti(int size, double now, {Color color = GameColors.accent}) {
+    final colors = [color, Colors.white, GameColors.gold, color];
+    for (var i = 0; i < 46; i++) {
       particles.add(BoardParticle(
         x: _rng.nextDouble() * size,
-        y: -0.5 - _rng.nextDouble() * 1.5,
-        vx: (_rng.nextDouble() - 0.5) * 1.2,
-        vy: 1 + _rng.nextDouble() * 2.5,
+        y: size * (0.35 + _rng.nextDouble() * 0.7),
+        vx: (_rng.nextDouble() - 0.5) * 0.5,
+        vy: -1.4 - _rng.nextDouble() * 1.8,
         color: colors[i % colors.length],
-        size: 0.12 + _rng.nextDouble() * 0.1,
-        born: now + _rng.nextDouble() * 0.4,
-        life: 1.4 + _rng.nextDouble() * 0.8,
-        star: i % 3 == 0,
+        size: 0.1 + _rng.nextDouble() * 0.08,
+        born: now + 0.35 + _rng.nextDouble() * 0.5,
+        life: 0.9 + _rng.nextDouble() * 0.7,
+        star: i % 4 == 0,
       ));
     }
   }
 
   void shake(double now, {double strength = 7}) {
     shakeStart = now;
-    shakeStrength = strength;
+    shakeStrength = strength * 0.6;
   }
 
   void blast(Cell cell, double now) {
@@ -85,23 +82,63 @@ class BoardEffects {
     headMoveStart = now;
   }
 
+  /// Red flash on a tile that refused a move.
+  void flash(Cell cell, double now) {
+    flashCell = cell;
+    flashStart = now;
+  }
+
   void prune(double now) {
     particles.removeWhere((p) => now - p.born > p.life);
   }
 
   Offset shakeOffset(double now) {
     final t = now - shakeStart;
-    if (t < 0 || t > 0.35) return Offset.zero;
-    final decay = 1 - t / 0.35;
-    return Offset(math.sin(t * 70) * shakeStrength * decay,
-        math.cos(t * 55) * shakeStrength * 0.4 * decay);
+    if (t < 0 || t > 0.3) return Offset.zero;
+    final decay = 1 - t / 0.3;
+    return Offset(math.sin(t * 80) * shakeStrength * decay * decay, 0);
   }
 
   void clear() {
     particles.clear();
     blastCell = null;
     headFrom = null;
+    flashCell = null;
   }
+}
+
+/// Open tiles that can no longer be reached from the head. Moves are
+/// treated generously (one-way arrows, gates and rubble count as open,
+/// portals link both ways, the goal is a dead end) so a warning is never wrong.
+Set<Cell> findStrandedCells(GameSession s) {
+  final maze = s.maze;
+  if (!s.isPlaying || s.painted >= s.total) return const {};
+  final portals = s.setup.portals;
+  final seen = <Cell>{s.head};
+  final queue = <Cell>[s.head];
+  while (queue.isNotEmpty) {
+    final c = queue.removeLast();
+    if (c == maze.end && c != s.head) continue;
+    final next = <Cell>[
+      for (final d in Direction.values) c.step(d),
+      if (portals[c] != null) portals[c]!,
+    ];
+    for (final nb in next) {
+      if (!maze.isValid(nb) || s.isPainted(nb) || seen.contains(nb)) continue;
+      seen.add(nb);
+      queue.add(nb);
+    }
+  }
+  final out = <Cell>{};
+  for (var r = 0; r < maze.size; r++) {
+    for (var c = 0; c < maze.size; c++) {
+      final cell = Cell(r, c);
+      if (maze.isValid(cell) && !s.isPainted(cell) && !seen.contains(cell)) {
+        out.add(cell);
+      }
+    }
+  }
+  return out;
 }
 
 class GameBoard extends StatefulWidget {
@@ -138,7 +175,37 @@ class _GameBoardState extends State<GameBoard> {
   bool _swipeMoved = false;
   double _side = 1;
 
+  // Presentation state that follows the session.
+  final Map<Cell, double> _litAt = {};
+  final List<Cell> _known = [];
+  Object? _boardId;
+  double? _introStart;
+  double? _celebrateStart;
+  Set<Cell> _stranded = const {};
+  int _strandedKey = -1;
+
   GameSession get _session => widget.session;
+
+  static const _introDuration = 0.75;
+
+  /// Keeps [_litAt] in step with the line: new tiles get the current time,
+  /// tiles that left the line are forgotten.
+  void _syncLine(List<Cell> path, double now) {
+    var same = 0;
+    final limit = math.min(path.length, _known.length);
+    while (same < limit && path[same] == _known[same]) {
+      same++;
+    }
+    for (var i = same; i < _known.length; i++) {
+      _litAt.remove(_known[i]);
+    }
+    _known.removeRange(same, _known.length);
+    for (var i = same; i < path.length; i++) {
+      _known.add(path[i]);
+      // Tiles present when the board opens light up without a flash.
+      _litAt[path[i]] = _introStart == now ? -10 : now;
+    }
+  }
 
   Cell? _cellAt(Offset local) {
     final n = _session.maze.size;
@@ -231,6 +298,7 @@ class _GameBoardState extends State<GameBoard> {
     return LayoutBuilder(builder: (context, constraints) {
       final side = math.min(constraints.maxWidth, constraints.maxHeight);
       _side = side;
+      final light = widget.theme.pathColor;
       return Center(
         child: SizedBox(
           width: side,
@@ -246,25 +314,52 @@ class _GameBoardState extends State<GameBoard> {
               builder: (context, now, _) {
                 final fx = widget.effects;
                 final s = _session;
+                if (!identical(_boardId, s.setup)) {
+                  _boardId = s.setup;
+                  _introStart = now;
+                  _known.clear();
+                  _litAt.clear();
+                  _celebrateStart = null;
+                  _strandedKey = -1;
+                }
+                _syncLine(s.path, now);
+                final won = widget.celebrate || s.status == SessionStatus.won;
+                if (won) {
+                  _celebrateStart ??= now;
+                } else {
+                  _celebrateStart = null;
+                }
+                final key = Object.hash(s.path.length, s.head, s.status);
+                if (key != _strandedKey) {
+                  _strandedKey = key;
+                  _stranded = findStrandedCells(s);
+                }
+                final intro = _introStart == null
+                    ? 1.0
+                    : ((now - _introStart!) / _introDuration).clamp(0.0, 1.0);
                 final headT = ((now - fx.headMoveStart) /
                         BoardEffects.headMoveDuration)
                     .clamp(0.0, 1.0);
                 final blastT = ((now - fx.blastStart) / 0.55).clamp(0.0, 1.0);
+                final flashT = ((now - fx.flashStart) / BoardEffects.flashDuration)
+                    .clamp(0.0, 1.0);
                 final setup = s.setup;
+                final radius = math.max(12.0, side / s.maze.size * 0.34);
                 return Transform.translate(
                   offset: fx.shakeOffset(now),
                   child: DecoratedBox(
                     decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(side / s.maze.size * 0.3),
+                      borderRadius: BorderRadius.circular(radius),
                       boxShadow: [
                         BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.35),
-                          blurRadius: 24,
-                          offset: const Offset(0, 12),
+                          color: light.withValues(alpha: won ? 0.32 : 0.14),
+                          blurRadius: won ? 48 : 36,
+                          spreadRadius: -6,
                         ),
                         BoxShadow(
-                          color: GameColors.edgeOf(widget.theme.background, 0.3),
-                          offset: const Offset(0, 6),
+                          color: Colors.black.withValues(alpha: 0.55),
+                          blurRadius: 30,
+                          offset: const Offset(0, 16),
                         ),
                       ],
                     ),
@@ -320,8 +415,16 @@ class _GameBoardState extends State<GameBoard> {
                           headProgress: headT,
                           blastCell: fx.blastCell,
                           blastProgress: blastT,
+                          flashCell: fx.flashCell,
+                          flashProgress: flashT,
                           particles: fx.particles,
-                          celebrate: widget.celebrate,
+                          celebrate: won,
+                          litAt: _litAt,
+                          introProgress: intro,
+                          celebrateTime: _celebrateStart == null
+                              ? -1
+                              : now - _celebrateStart!,
+                          strandedCells: _stranded,
                         ),
                       ),
                     ),

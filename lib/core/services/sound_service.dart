@@ -17,7 +17,12 @@ class SoundService {
   final Ref _ref;
   final Map<SoundCue, Future<_Voices?>> _voices = {};
   final Map<SoundCue, DateTime> _lastPlayed = {};
+  final Map<int, Future<_Voices?>> _notes = {};
+  DateTime? _lastNote;
   bool _disposed = false;
+
+  /// Number of pitched notes the line plays as it grows (lowest first).
+  static const noteCount = 12;
 
   SoundService(this._ref);
 
@@ -28,6 +33,49 @@ class SoundService {
   Future<void> preload() async {
     for (final cue in SoundCue.values) {
       unawaited(_load(cue));
+    }
+    for (var i = 0; i < noteCount; i++) {
+      unawaited(_loadNote(i));
+    }
+  }
+
+  Future<_Voices?> _loadNote(int index) {
+    return _notes.putIfAbsent(index, () async {
+      try {
+        final players = <AudioPlayer>[];
+        for (var i = 0; i < 2; i++) {
+          final p = AudioPlayer(playerId: 'wrap_maze_note_${index}_$i');
+          await p.setReleaseMode(ReleaseMode.stop);
+          await p.setPlayerMode(PlayerMode.lowLatency);
+          await p.setSource(
+              AssetSource('audio/note_${index.toString().padLeft(2, '0')}.wav'));
+          await p.setVolume(0.42);
+          players.add(p);
+        }
+        return _Voices(players);
+      } catch (_) {
+        return null;
+      }
+    });
+  }
+
+  /// Plays note [index] of the rising scale (clamped to the available range).
+  Future<void> playNote(int index) async {
+    if (_disposed || !_enabled) return;
+    final now = DateTime.now();
+    final last = _lastNote;
+    if (last != null && now.difference(last) < const Duration(milliseconds: 28)) {
+      return;
+    }
+    _lastNote = now;
+    try {
+      final voices = await _loadNote(index.clamp(0, noteCount - 1));
+      if (voices == null || _disposed) return;
+      final player = voices.next();
+      await player.stop();
+      await player.resume();
+    } catch (_) {
+      // Sound must never block gameplay.
     }
   }
 
@@ -70,7 +118,7 @@ class SoundService {
 
   Future<void> dispose() async {
     _disposed = true;
-    for (final future in _voices.values) {
+    for (final future in [..._voices.values, ..._notes.values]) {
       final voices = await future;
       if (voices == null) continue;
       for (final p in voices.players) {
@@ -78,6 +126,7 @@ class SoundService {
       }
     }
     _voices.clear();
+    _notes.clear();
   }
 }
 
@@ -137,12 +186,12 @@ enum SoundCue {
       };
 
   double get volume => switch (this) {
-        SoundCue.move => 0.28,
-        SoundCue.tap => 0.35,
-        SoundCue.blocked => 0.35,
-        SoundCue.win => 0.6,
-        SoundCue.blast => 0.52,
-        SoundCue.enemy || SoundCue.fail => 0.48,
+        SoundCue.move => 0.3,
+        SoundCue.tap => 0.3,
+        SoundCue.blocked => 0.42,
+        SoundCue.win => 0.62,
+        SoundCue.blast => 0.55,
+        SoundCue.enemy || SoundCue.fail => 0.45,
         _ => 0.45,
       };
 }

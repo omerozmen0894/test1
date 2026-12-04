@@ -1,6 +1,7 @@
 // lib/features/game/game_screen.dart
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
@@ -11,6 +12,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/game_constants.dart';
 import '../../core/localization/app_localizations.dart';
 import '../../core/models/maze_model.dart';
+import '../../core/models/theme_model.dart';
 import '../../core/models/streak_model.dart';
 import '../../core/providers/firebase_status_provider.dart';
 import '../../core/providers/settings_provider.dart';
@@ -117,6 +119,9 @@ class _GameScreenState extends ConsumerState<GameScreen>
   int _shownGhostKey = 0;
   bool _celebrate = false;
   Timer? _introTimer;
+  bool _showPad = false;
+
+  static const _padKey = 'wrap_maze_dpad_v1';
 
   AppLocalizations get _l10n => context.l10n;
 
@@ -138,6 +143,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
     _session = GameSession(_setup);
     _ticker = createTicker(_onTick)..start();
     _loadCoins();
+    _loadPadPreference();
     WidgetsBinding.instance.addPostFrameCallback((_) => _startIntro());
   }
 
@@ -168,6 +174,18 @@ class _GameScreenState extends ConsumerState<GameScreen>
       GameMode.endless => LevelSetup.forEndless(_level, _runSeed),
       GameMode.custom => LevelSetup.forCustom(widget.maze!),
     };
+  }
+
+  Future<void> _loadPadPreference() async {
+    final prefs = await SharedPreferences.getInstance();
+    final show = prefs.getBool(_padKey) ?? false;
+    if (mounted && show != _showPad) setState(() => _showPad = show);
+  }
+
+  Future<void> _togglePad() async {
+    setState(() => _showPad = !_showPad);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_padKey, _showPad);
   }
 
   Future<void> _loadCoins() async {
@@ -257,6 +275,14 @@ class _GameScreenState extends ConsumerState<GameScreen>
   // ---------------------------------------------------------------- events
   void _sound(SoundCue cue) => unawaited(ref.read(soundServiceProvider).play(cue));
 
+  /// The line plays a rising scale: the fuller the board, the higher the note.
+  void _note() {
+    final total = math.max(2, _session.total);
+    final index = ((_session.painted - 1) / (total - 1) * (SoundService.noteCount - 1))
+        .round();
+    unawaited(ref.read(soundServiceProvider).playNote(index));
+  }
+
   void _showToast(String text, Color color) {
     _toastTimer?.cancel();
     setState(() => _toast = _Toast(++_toastId, text, color));
@@ -288,7 +314,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
         case GameEventType.step:
           final from = cell == null ? null : _cellBefore(cell);
           if (from != null) _fx.moved(from, _now);
-          _sound(SoundCue.move);
+          _note();
           GameHaptics.selection();
           if (_tip != null && _mode == GameMode.campaign && _level == 1 &&
               _session.moves >= 3) {
@@ -296,7 +322,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
           }
         case GameEventType.backtrack:
           if (cell != null) _fx.moved(cell, _now);
-          _sound(SoundCue.move);
+          _note();
           GameHaptics.selection();
         case GameEventType.rewind:
           _sound(SoundCue.tap);
@@ -304,20 +330,22 @@ class _GameScreenState extends ConsumerState<GameScreen>
         case GameEventType.blocked:
           _sound(SoundCue.blocked);
           GameHaptics.light();
+          _fx.shake(_now, strength: 3);
         case GameEventType.blockedPainted:
           _sound(SoundCue.blocked);
           GameHaptics.light();
+          if (cell != null) _fx.flash(cell, _now);
           _showTip(l10n.t('tip_painted'));
         case GameEventType.blockedTargetLast:
-          _blockedTip(l10n.t('tip_target_last'));
+          _blockedTip(cell, l10n.t('tip_target_last'));
         case GameEventType.blockedLocked:
-          _blockedTip(l10n.t('tip_locked'));
+          _blockedTip(cell, l10n.t('tip_locked'));
         case GameEventType.blockedRubble:
-          _blockedTip(l10n.t('tip_rubble'));
+          _blockedTip(cell, l10n.t('tip_rubble'));
         case GameEventType.blockedCrystalOrder:
-          _blockedTip(l10n.t('tip_crystal_order'));
+          _blockedTip(cell, l10n.t('tip_crystal_order'));
         case GameEventType.blockedOneWay:
-          _blockedTip(l10n.t('tip_one_way'));
+          _blockedTip(cell, l10n.t('tip_one_way'));
         case GameEventType.key:
           _sound(SoundCue.key);
           GameHaptics.medium();
@@ -387,7 +415,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
           _showToast(l10n.t('toast_portal'), GameColors.pink);
         case GameEventType.combo:
           _sound(SoundCue.combo);
-          _showToast('${l10n.t('toast_combo')} x${e.value}!', GameColors.orange);
+          _showToast('${l10n.t('toast_combo')} x${e.value}', GameColors.orange);
         case GameEventType.hint:
           _sound(SoundCue.hint);
           GameHaptics.medium();
@@ -423,10 +451,11 @@ class _GameScreenState extends ConsumerState<GameScreen>
     setState(() {});
   }
 
-  void _blockedTip(String text) {
+  void _blockedTip(Cell? cell, String text) {
     _sound(SoundCue.blocked);
     GameHaptics.light();
     _fx.shake(_now, strength: 3);
+    if (cell != null) _fx.flash(cell, _now);
     _showTip(text);
   }
 
@@ -531,7 +560,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
     final s = _session;
     _sound(SoundCue.win);
     GameHaptics.heavy();
-    _fx.confetti(_setup.maze.size, _now);
+    _fx.confetti(_setup.maze.size, _now, color: _accent);
     setState(() => _celebrate = true);
 
     final uid = ref.read(currentUidProvider);
@@ -695,12 +724,25 @@ class _GameScreenState extends ConsumerState<GameScreen>
   }
 
   // ------------------------------------------------------------------- ui
+  bool get _tr => _l10n.isTr;
+
   String get _title => switch (_mode) {
-        GameMode.campaign => _l10n.level(_level).toUpperCase(),
-        GameMode.endless => _l10n.endlessLevel(_level).toUpperCase(),
-        GameMode.daily => _l10n.t('daily_title').toUpperCase(),
-        GameMode.custom => _l10n.t('custom_title').toUpperCase(),
+        GameMode.campaign => _l10n.level(_level),
+        GameMode.endless => _l10n.endlessLevel(_level),
+        GameMode.daily => _l10n.t('daily_title'),
+        GameMode.custom => _l10n.t('custom_title'),
       };
+
+  /// Small line above the title: the region, or the mode.
+  String get _kicker {
+    final text = switch (_mode) {
+      GameMode.campaign => GameRegion.forLevel(_level).name(_tr),
+      GameMode.endless => _tr ? 'Sonsuz mod' : 'Endless run',
+      GameMode.daily => _tr ? 'Günün bulmacası' : 'Puzzle of the day',
+      GameMode.custom => _tr ? 'Topluluk' : 'Community',
+    };
+    return upperCase(text, _tr);
+  }
 
   String get _goalText => switch (_setup.goal) {
         LevelGoal.keys => _l10n.t('key_exit'),
@@ -716,23 +758,36 @@ class _GameScreenState extends ConsumerState<GameScreen>
       GameMode.daily => GameColors.orange,
       GameMode.endless => GameColors.cyan,
       GameMode.custom => GameColors.mint,
-      GameMode.campaign => GameColors.zoneColor(_level),
+      GameMode.campaign => GameRegion.forLevel(_level).accent,
+    };
+  }
+
+  /// The default skin follows the region; bought skins keep their colours.
+  MazeTheme _boardTheme(MazeTheme theme) {
+    if (!theme.followsRegion) return theme;
+    return switch (_mode) {
+      GameMode.campaign => theme.withLight(
+          GameRegion.forLevel(_level).accent, GameRegion.forLevel(_level).accent2),
+      GameMode.daily => theme.withLight(GameColors.orange, GameColors.pink),
+      GameMode.endless => theme.withLight(GameColors.cyan, GameColors.purple),
+      GameMode.custom => theme.withLight(GameColors.mint, GameColors.cyan),
     };
   }
 
   @override
   Widget build(BuildContext context) {
-    final theme = ref.watch(activeThemeProvider);
+    final theme = _boardTheme(ref.watch(activeThemeProvider));
     ref.watch(settingsProvider);
     final media = MediaQuery.of(context);
     final wide = media.size.width > media.size.height * 1.15;
+    final accent = _accent;
 
     final board = Stack(
       clipBehavior: Clip.none,
       children: [
         Positioned.fill(
           child: Padding(
-            padding: const EdgeInsets.all(4),
+            padding: const EdgeInsets.all(6),
             child: GameBoard(
               session: _session,
               theme: theme,
@@ -747,14 +802,14 @@ class _GameScreenState extends ConsumerState<GameScreen>
         Positioned(
           left: 0,
           right: 0,
-          top: 6,
+          top: 14,
           child: IgnorePointer(child: _ToastView(toast: _toast)),
         ),
         Positioned(
-          left: 12,
-          right: 12,
-          bottom: 6,
-          child: IgnorePointer(child: _TipBubble(text: _tip)),
+          left: 16,
+          right: 16,
+          bottom: 14,
+          child: IgnorePointer(child: _TipBubble(text: _tip, accent: accent)),
         ),
       ],
     );
@@ -762,10 +817,11 @@ class _GameScreenState extends ConsumerState<GameScreen>
     final hud = _Hud(
       session: _session,
       setup: _setup,
+      kicker: _kicker,
       title: _title,
-      goal: _goalText,
       coins: _coins,
-      accent: _accent,
+      accent: accent,
+      boss: _setup.isBoss,
       onPause: () {
         if (_layer == _Layer.none) setState(() => _layer = _Layer.pause);
       },
@@ -775,12 +831,25 @@ class _GameScreenState extends ConsumerState<GameScreen>
       session: _session,
       hintStock: _hintStock,
       hintCost: _hintCost,
+      accent: accent,
+      showPad: _showPad,
       onUndo: _undo,
       onHint: _useHint,
       onFreeze: _useFreeze,
       onCleanse: _useCleanse,
       onRestart: () => _restart(),
-      onMove: _move,
+      onTogglePad: _togglePad,
+    );
+
+    final pad = AnimatedSize(
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOutCubic,
+      child: _showPad
+          ? Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: _DPad(onMove: _move),
+            )
+          : const SizedBox(width: double.infinity),
     );
 
     Widget content;
@@ -790,18 +859,19 @@ class _GameScreenState extends ConsumerState<GameScreen>
           Expanded(
             flex: 5,
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(12, 8, 8, 12),
+              padding: const EdgeInsets.fromLTRB(16, 10, 8, 16),
               child: board,
             ),
           ),
           SizedBox(
-            width: math.min(380, media.size.width * 0.42),
+            width: math.min(400, media.size.width * 0.42),
             child: Column(
               children: [
                 hud,
                 const Spacer(),
+                pad,
                 controls,
-                const SizedBox(height: 12),
+                const SizedBox(height: 14),
               ],
             ),
           ),
@@ -813,12 +883,13 @@ class _GameScreenState extends ConsumerState<GameScreen>
           hud,
           Expanded(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+              padding: const EdgeInsets.fromLTRB(14, 8, 14, 6),
               child: board,
             ),
           ),
+          pad,
           controls,
-          SizedBox(height: math.max(10, media.padding.bottom)),
+          SizedBox(height: math.max(12, media.padding.bottom)),
         ],
       );
     }
@@ -839,7 +910,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
         child: Scaffold(
           backgroundColor: GameColors.bgBottom,
           body: GameBackground(
-            accent: _accent,
+            accent: accent,
             child: BoardKeyboard(
               onMove: _move,
               onUndo: _undo,
@@ -849,10 +920,11 @@ class _GameScreenState extends ConsumerState<GameScreen>
                   if (_layer == _Layer.intro)
                     Positioned.fill(
                       child: _IntroLayer(
+                        kicker: _kicker,
                         title: _title,
                         goal: _goalText,
                         setup: _setup,
-                        accent: _accent,
+                        accent: accent,
                         onStart: _beginPlay,
                       ),
                     ),
@@ -860,6 +932,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
                     Positioned.fill(
                       child: _PauseLayer(
                         title: _title,
+                        accent: accent,
                         onResume: () => setState(() => _layer = _Layer.none),
                         onRestart: () => _restart(),
                         onHelp: () => showHowToPlay(context),
@@ -872,6 +945,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
                         reason: _session.failReason ?? FailReason.time,
                         coins: _coins,
                         cost: _extraCost,
+                        accent: accent,
                         onExtra: _buyExtra,
                         onRetry: () => _restart(),
                         onHome: () => Navigator.pop(context),
@@ -882,6 +956,8 @@ class _GameScreenState extends ConsumerState<GameScreen>
                       child: _WinLayer(
                         data: _win!,
                         mode: _mode,
+                        title: _title,
+                        accent: accent,
                         lastLevel: _mode == GameMode.campaign &&
                             _level >= totalCampaignLevels,
                         onStar: () {
@@ -907,19 +983,21 @@ class _GameScreenState extends ConsumerState<GameScreen>
 class _Hud extends StatelessWidget {
   final GameSession session;
   final LevelSetup setup;
+  final String kicker;
   final String title;
-  final String goal;
   final int coins;
   final Color accent;
+  final bool boss;
   final VoidCallback onPause;
 
   const _Hud({
     required this.session,
     required this.setup,
+    required this.kicker,
     required this.title,
-    required this.goal,
     required this.coins,
     required this.accent,
+    required this.boss,
     required this.onPause,
   });
 
@@ -929,17 +1007,17 @@ class _Hud extends StatelessWidget {
     final chips = <Widget>[];
     final movesLeft = session.movesLeft;
     chips.add(_StatChip(
-      icon: Icons.directions_walk_rounded,
-      color: movesLeft != null && movesLeft <= 5 ? GameColors.red : GameColors.sky,
+      icon: Icons.route_rounded,
+      color: movesLeft != null && movesLeft <= 5 ? GameColors.red : GameColors.textSoft,
       label: movesLeft == null ? '${session.moves}' : '$movesLeft',
-      caption: movesLeft == null ? l10n.t('moves_label') : '/${session.moveLimit}',
+      caption: movesLeft == null ? l10n.t('moves_label') : '/ ${session.moveLimit}',
       warn: movesLeft != null && movesLeft <= 5,
     ));
     final left = session.timeLeft;
     if (left != null) {
       final secs = left.ceil();
       chips.add(_StatChip(
-        icon: session.frozen ? Icons.ac_unit_rounded : Icons.timer_rounded,
+        icon: session.frozen ? Icons.ac_unit_rounded : Icons.timer_outlined,
         color: session.frozen
             ? GameColors.cyan
             : secs <= 10
@@ -951,9 +1029,9 @@ class _Hud extends StatelessWidget {
     }
     if (setup.hasHazards || session.shields > 0) {
       chips.add(_StatChip(
-        icon: Icons.shield_rounded,
+        icon: Icons.shield_outlined,
         color: GameColors.cyan,
-        label: 'x${session.shields}',
+        label: '${session.shields}',
       ));
     }
     if (setup.keys.isNotEmpty) {
@@ -965,21 +1043,29 @@ class _Hud extends StatelessWidget {
     }
     if (setup.crystals.isNotEmpty) {
       chips.add(_StatChip(
-        icon: Icons.diamond_rounded,
+        icon: Icons.hexagon_outlined,
         color: GameColors.cyan,
         label: '${session.crystalsCollected}/${setup.crystals.length}',
       ));
     }
     if (setup.gems.isNotEmpty) {
       chips.add(_StatChip(
-        icon: Icons.auto_awesome_rounded,
+        icon: Icons.diamond_outlined,
         color: GameColors.pink,
         label: '${session.gemsCollected}/${setup.gems.length}',
       ));
     }
+    if (session.combo >= 3) {
+      chips.add(_StatChip(
+        icon: Icons.bolt_rounded,
+        color: GameColors.orange,
+        label: 'x${session.combo}',
+      ));
+    }
 
+    final percent = (session.progress * 100).round();
     return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 6, 12, 2),
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
       child: Column(
         children: [
           Row(
@@ -987,33 +1073,47 @@ class _Hud extends StatelessWidget {
               GameIconButton(
                 icon: Icons.pause_rounded,
                 onPressed: onPause,
-                size: 46,
-                tooltip: context.l10n.t('paused'),
+                size: 44,
+                tooltip: l10n.t('paused'),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   children: [
-                    FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: OutlinedTitle(title, size: 28),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        if (boss) ...[
+                          const _Tag(text: 'BOSS', color: GameColors.red),
+                          const SizedBox(width: 6),
+                        ],
+                        Flexible(
+                          child: Text(
+                            kicker,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: GameText.caps(10.5, color: accent),
+                          ),
+                        ),
+                      ],
                     ),
+                    const SizedBox(height: 3),
                     Text(
-                      goal,
+                      title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: GameText.label(12.5, color: GameColors.textSoft),
+                      style: GameText.title(19),
                     ),
                   ],
                 ),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 12),
               CoinPill(coins: coins),
             ],
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 12),
           SizedBox(
-            height: 34,
+            height: 30,
             child: FittedBox(
               fit: BoxFit.scaleDown,
               child: Row(
@@ -1023,32 +1123,24 @@ class _Hud extends StatelessWidget {
                     if (i > 0) const SizedBox(width: 6),
                     chips[i],
                   ],
-                  if (session.combo >= 3) ...[
-                    const SizedBox(width: 6),
-                    _StatChip(
-                      icon: Icons.local_fire_department_rounded,
-                      color: GameColors.orange,
-                      label: 'x${session.combo}',
-                    ),
-                  ],
                 ],
               ),
             ),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 12),
           Row(
             children: [
               Expanded(
-                child: GameProgressBar(
-                  value: session.progress,
-                  color: accent,
-                  height: 14,
-                ),
+                child: GameProgressBar(value: session.progress, color: accent, height: 6),
               ),
-              const SizedBox(width: 8),
-              Text(
-                '${session.painted}/${session.total}',
-                style: GameText.label(13),
+              const SizedBox(width: 10),
+              SizedBox(
+                width: 40,
+                child: Text(
+                  '$percent%',
+                  textAlign: TextAlign.right,
+                  style: GameText.number(12.5, color: GameColors.textSoft),
+                ),
               ),
             ],
           ),
@@ -1075,42 +1167,51 @@ class _StatChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final chip = Container(
-      height: 32,
-      padding: const EdgeInsets.only(left: 4, right: 10),
-      decoration: BoxDecoration(
-        color: warn
-            ? GameColors.red.withValues(alpha: 0.35)
-            : Colors.black.withValues(alpha: 0.28),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: color.withValues(alpha: 0.55), width: 1.5),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 24,
-            height: 24,
-            decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-            child: Icon(icon, size: 15, color: GameColors.ink),
+    Widget chip(double glow) => Container(
+          height: 30,
+          padding: const EdgeInsets.symmetric(horizontal: 11),
+          decoration: BoxDecoration(
+            color: warn
+                ? GameColors.red.withValues(alpha: 0.14)
+                : Colors.white.withValues(alpha: 0.05),
+            borderRadius: BorderRadius.circular(15),
+            border: Border.all(
+              color: warn
+                  ? GameColors.red.withValues(alpha: 0.7)
+                  : Colors.white.withValues(alpha: 0.09),
+            ),
+            boxShadow: [
+              if (glow > 0)
+                BoxShadow(
+                  color: GameColors.red.withValues(alpha: 0.45 * glow),
+                  blurRadius: 14,
+                ),
+            ],
           ),
-          const SizedBox(width: 5),
-          Text(label, style: GameText.title(15)),
-          if (caption != null) ...[
-            const SizedBox(width: 3),
-            Text(caption!, style: GameText.label(11, color: GameColors.textMuted)),
-          ],
-        ],
-      ),
-    );
-    if (!warn) return chip;
-    return _Pulse(child: chip);
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 15, color: color),
+              const SizedBox(width: 6),
+              Text(label, style: GameText.number(14)),
+              if (caption != null) ...[
+                const SizedBox(width: 4),
+                Text(caption!,
+                    style: GameText.number(11,
+                        color: GameColors.textMuted, weight: FontWeight.w600)),
+              ],
+            ],
+          ),
+        );
+    if (!warn) return chip(0);
+    return _Pulse(builder: chip);
   }
 }
 
+/// Repeats a soft 0..1..0 value for warning glows.
 class _Pulse extends StatefulWidget {
-  final Widget child;
-  const _Pulse({required this.child});
+  final Widget Function(double t) builder;
+  const _Pulse({required this.builder});
 
   @override
   State<_Pulse> createState() => _PulseState();
@@ -1119,7 +1220,7 @@ class _Pulse extends StatefulWidget {
 class _PulseState extends State<_Pulse> with SingleTickerProviderStateMixin {
   late final AnimationController _c = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 520),
+    duration: const Duration(milliseconds: 620),
   )..repeat(reverse: true);
 
   @override
@@ -1130,10 +1231,29 @@ class _PulseState extends State<_Pulse> with SingleTickerProviderStateMixin {
 
   @override
   Widget build(BuildContext context) {
-    return ScaleTransition(
-      scale: Tween(begin: 1.0, end: 1.1)
-          .animate(CurvedAnimation(parent: _c, curve: Curves.easeInOut)),
-      child: widget.child,
+    return AnimatedBuilder(
+      animation: _c,
+      builder: (context, _) =>
+          widget.builder(Curves.easeInOut.transform(_c.value)),
+    );
+  }
+}
+
+class _Tag extends StatelessWidget {
+  final String text;
+  final Color color;
+  const _Tag({required this.text, required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.16),
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: color.withValues(alpha: 0.6)),
+      ),
+      child: Text(text, style: GameText.caps(9.5, color: GameColors.lightOf(color, 0.08))),
     );
   }
 }
@@ -1143,105 +1263,95 @@ class _Controls extends StatelessWidget {
   final GameSession session;
   final int hintStock;
   final int hintCost;
+  final Color accent;
+  final bool showPad;
   final VoidCallback onUndo;
   final VoidCallback onHint;
   final VoidCallback onFreeze;
   final VoidCallback onCleanse;
   final VoidCallback onRestart;
-  final void Function(Direction d) onMove;
+  final VoidCallback onTogglePad;
 
   const _Controls({
     required this.session,
     required this.hintStock,
     required this.hintCost,
+    required this.accent,
+    required this.showPad,
     required this.onUndo,
     required this.onHint,
     required this.onFreeze,
     required this.onCleanse,
     required this.onRestart,
-    required this.onMove,
+    required this.onTogglePad,
   });
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
+    final tr = l10n.isTr;
     final setup = session.setup;
-    final rightTop = setup.freezeCards > 0
-        ? _ToolButton(
-            icon: Icons.ac_unit_rounded,
-            label: l10n.t('freeze'),
-            color: GameColors.cyan,
-            badge: '${session.freezeCards}',
-            onPressed: session.freezeCards > 0 && !session.frozen ? onFreeze : null,
-          )
-        : setup.cleanseCards > 0
-            ? _ToolButton(
-                icon: Icons.cleaning_services_rounded,
-                label: l10n.t('cleanse'),
-                color: GameColors.mint,
-                badge: '${session.cleanseCards}',
-                onPressed: session.cleanseCards > 0 ? onCleanse : null,
-              )
-            : _ToolButton(
-                icon: Icons.help_outline_rounded,
-                label: l10n.t('how_to_play').replaceAll('?', ''),
-                color: GameColors.purple,
-                onPressed: () => showHowToPlay(context),
-              );
-    final extraCleanse = setup.freezeCards > 0 && setup.cleanseCards > 0;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(14, 4, 14, 0),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          Expanded(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                _ToolButton(
-                  icon: Icons.undo_rounded,
-                  label: l10n.t('undo'),
-                  color: GameColors.blue,
-                  onPressed: session.path.length > 1 ? onUndo : null,
-                ),
-                const SizedBox(height: 10),
-                _ToolButton(
-                  icon: Icons.lightbulb_rounded,
-                  label: l10n.t('hint'),
-                  color: GameColors.yellow,
-                  badge: hintStock > 0 ? (hintStock >= 99 ? '∞' : '$hintStock') : null,
-                  costBadge: hintStock > 0 ? null : '$hintCost',
-                  onPressed: onHint,
-                ),
-              ],
-            ),
-          ),
-          _DPad(onMove: onMove),
-          Expanded(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                rightTop,
-                const SizedBox(height: 10),
-                if (extraCleanse)
-                  _ToolButton(
-                    icon: Icons.cleaning_services_rounded,
-                    label: l10n.t('cleanse'),
-                    color: GameColors.mint,
-                    badge: '${session.cleanseCards}',
-                    onPressed: session.cleanseCards > 0 ? onCleanse : null,
-                  )
-                else
-                  _ToolButton(
-                    icon: Icons.replay_rounded,
-                    label: l10n.t('restart'),
-                    color: GameColors.pink,
-                    onPressed: onRestart,
-                  ),
-              ],
-            ),
+    final tools = <Widget>[
+      _ToolButton(
+        icon: Icons.undo_rounded,
+        label: l10n.t('undo'),
+        onPressed: session.path.length > 1 ? onUndo : null,
+      ),
+      _ToolButton(
+        icon: Icons.restart_alt_rounded,
+        label: l10n.t('restart'),
+        onPressed: session.path.length > 1 ? onRestart : null,
+      ),
+      _ToolButton(
+        icon: Icons.lightbulb_outline_rounded,
+        label: l10n.t('hint'),
+        color: GameColors.yellow,
+        badge: hintStock > 0 ? (hintStock >= 99 ? '∞' : '$hintStock') : null,
+        costBadge: hintStock > 0 ? null : '$hintCost',
+        onPressed: onHint,
+      ),
+      if (setup.freezeCards > 0)
+        _ToolButton(
+          icon: Icons.ac_unit_rounded,
+          label: l10n.t('freeze'),
+          color: GameColors.cyan,
+          badge: '${session.freezeCards}',
+          onPressed: session.freezeCards > 0 && !session.frozen ? onFreeze : null,
+        ),
+      if (setup.cleanseCards > 0)
+        _ToolButton(
+          icon: Icons.auto_fix_high_rounded,
+          label: l10n.t('cleanse'),
+          color: GameColors.mint,
+          badge: '${session.cleanseCards}',
+          onPressed: session.cleanseCards > 0 ? onCleanse : null,
+        ),
+      _ToolButton(
+        icon: Icons.open_with_rounded,
+        label: tr ? 'Yön' : 'Pad',
+        color: accent,
+        active: showPad,
+        onPressed: onTogglePad,
+      ),
+    ];
+    return Container(
+      margin: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+      padding: const EdgeInsets.fromLTRB(6, 10, 6, 8),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(24),
+        color: const Color(0xB30B1122),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.35),
+            blurRadius: 24,
+            offset: const Offset(0, 10),
           ),
         ],
+      ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+        children: [for (final t in tools) Expanded(child: t)],
       ),
     );
   }
@@ -1250,74 +1360,92 @@ class _Controls extends StatelessWidget {
 class _ToolButton extends StatelessWidget {
   final IconData icon;
   final String label;
-  final Color color;
+  final Color? color;
   final String? badge;
   final String? costBadge;
+  final bool active;
   final VoidCallback? onPressed;
 
   const _ToolButton({
     required this.icon,
     required this.label,
-    required this.color,
     required this.onPressed,
+    this.color,
     this.badge,
     this.costBadge,
+    this.active = false,
   });
 
   @override
   Widget build(BuildContext context) {
-    return Opacity(
-      opacity: onPressed == null ? 0.45 : 1,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Stack(
-            clipBehavior: Clip.none,
-            children: [
-              GameIconButton(
-                icon: icon,
-                onPressed: onPressed,
-                color: color,
-                size: 52,
-                iconColor: color.computeLuminance() > 0.5
-                    ? GameColors.ink
-                    : Colors.white,
-                badge: badge,
-                tooltip: label,
+    final enabled = onPressed != null;
+    final tint = color ?? Colors.white;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Stack(
+          clipBehavior: Clip.none,
+          children: [
+            GameButton(
+              onPressed: onPressed,
+              color: tint,
+              variant: active ? GameButtonVariant.glass : GameButtonVariant.ghost,
+              width: 50,
+              height: 46,
+              radius: 15,
+              padding: EdgeInsets.zero,
+              child: Icon(
+                icon,
+                size: 22,
+                color: !enabled
+                    ? GameColors.textMuted
+                    : active
+                        ? GameColors.lightOf(tint, 0.08)
+                        : (color ?? GameColors.text),
               ),
-              if (costBadge != null)
-                Positioned(
-                  right: -8,
-                  top: -6,
+            ),
+            if (badge != null)
+              Positioned(
+                right: -6,
+                top: -6,
+                child: IgnorePointer(
+                  child: CountBadge(text: badge!, color: color ?? GameColors.accent),
+                ),
+              ),
+            if (costBadge != null)
+              Positioned(
+                right: -10,
+                top: -7,
+                child: IgnorePointer(
                   child: Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                    padding: const EdgeInsets.fromLTRB(3, 2, 6, 2),
                     decoration: BoxDecoration(
-                      color: GameColors.ink,
+                      color: GameColors.bgBottom,
                       borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: GameColors.yellow, width: 1.5),
+                      border: Border.all(color: GameColors.gold.withValues(alpha: 0.7)),
                     ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         const CoinIcon(size: 12),
-                        const SizedBox(width: 2),
-                        Text(costBadge!, style: GameText.label(11)),
+                        const SizedBox(width: 3),
+                        Text(costBadge!, style: GameText.number(10.5)),
                       ],
                     ),
                   ),
                 ),
-            ],
-          ),
-          const SizedBox(height: 3),
-          Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: GameText.label(11, color: GameColors.textSoft),
-          ),
-        ],
-      ),
+              ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: GameText.label(10.5,
+              color: enabled ? GameColors.textSoft : GameColors.textMuted),
+        ),
+      ],
     );
   }
 }
@@ -1328,59 +1456,49 @@ class _DPad extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const size = 50.0;
-    Widget key(IconData icon, Direction d) => SizedBox(
+    const size = 46.0;
+    Widget key(IconData icon, Direction d) => GameButton(
+          onPressed: () => onMove(d),
+          color: Colors.white,
+          variant: GameButtonVariant.ghost,
           width: size,
-          height: size + 4,
-          child: GameButton(
-            onPressed: () => onMove(d),
-            color: GameColors.panelLight,
-            depth: 4,
-            radius: 16,
-            padding: EdgeInsets.zero,
-            child: Icon(icon, size: 34, color: Colors.white),
-          ),
+          height: size,
+          radius: 14,
+          padding: EdgeInsets.zero,
+          child: Icon(icon, size: 28),
         );
-    return Container(
-      padding: const EdgeInsets.all(6),
-      decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.22),
-        shape: BoxShape.circle,
-        border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
-      ),
-      child: SizedBox(
-        width: size * 3 + 4,
-        height: size * 3 + 8,
-        child: Stack(
-          children: [
-            Align(
-              alignment: Alignment.topCenter,
-              child: key(Icons.keyboard_arrow_up_rounded, Direction.up),
-            ),
-            Align(
-              alignment: Alignment.bottomCenter,
-              child: key(Icons.keyboard_arrow_down_rounded, Direction.down),
-            ),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: key(Icons.keyboard_arrow_left_rounded, Direction.left),
-            ),
-            Align(
-              alignment: Alignment.centerRight,
-              child: key(Icons.keyboard_arrow_right_rounded, Direction.right),
-            ),
-            Center(
-              child: Container(
-                width: 18,
-                height: 18,
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.18),
-                  shape: BoxShape.circle,
-                ),
+    return SizedBox(
+      width: size * 3 + 8,
+      height: size * 3 + 4,
+      child: Stack(
+        children: [
+          Align(
+            alignment: Alignment.topCenter,
+            child: key(Icons.keyboard_arrow_up_rounded, Direction.up),
+          ),
+          Align(
+            alignment: Alignment.bottomCenter,
+            child: key(Icons.keyboard_arrow_down_rounded, Direction.down),
+          ),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: key(Icons.keyboard_arrow_left_rounded, Direction.left),
+          ),
+          Align(
+            alignment: Alignment.centerRight,
+            child: key(Icons.keyboard_arrow_right_rounded, Direction.right),
+          ),
+          Center(
+            child: Container(
+              width: 10,
+              height: 10,
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.14),
+                shape: BoxShape.circle,
               ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -1396,18 +1514,44 @@ class _ToastView extends StatelessWidget {
     final t = toast;
     return AnimatedSwitcher(
       duration: const Duration(milliseconds: 220),
-      transitionBuilder: (child, anim) => ScaleTransition(
-        scale: CurvedAnimation(parent: anim, curve: Curves.easeOutBack),
-        child: FadeTransition(opacity: anim, child: child),
+      transitionBuilder: (child, anim) => FadeTransition(
+        opacity: anim,
+        child: SlideTransition(
+          position: Tween(begin: const Offset(0, -0.4), end: Offset.zero)
+              .animate(CurvedAnimation(parent: anim, curve: Curves.easeOutCubic)),
+          child: child,
+        ),
       ),
       child: t == null
           ? const SizedBox.shrink()
           : Center(
               key: ValueKey(t.id),
-              child: OutlinedTitle(
-                t.text,
-                size: 34,
-                colors: [Colors.white, t.color],
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(12, 8, 16, 8),
+                decoration: BoxDecoration(
+                  color: const Color(0xEB0B1122),
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(color: t.color.withValues(alpha: 0.6)),
+                  boxShadow: [
+                    BoxShadow(color: t.color.withValues(alpha: 0.3), blurRadius: 22),
+                  ],
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 8,
+                      height: 8,
+                      decoration: BoxDecoration(
+                        color: t.color,
+                        shape: BoxShape.circle,
+                        boxShadow: [BoxShadow(color: t.color, blurRadius: 8)],
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Text(t.text, style: GameText.label(15)),
+                  ],
+                ),
               ),
             ),
     );
@@ -1416,40 +1560,53 @@ class _ToastView extends StatelessWidget {
 
 class _TipBubble extends StatelessWidget {
   final String? text;
-  const _TipBubble({required this.text});
+  final Color accent;
+  const _TipBubble({required this.text, required this.accent});
 
   @override
   Widget build(BuildContext context) {
     return AnimatedSwitcher(
-      duration: const Duration(milliseconds: 220),
-      transitionBuilder: (child, anim) => SlideTransition(
-        position: Tween(begin: const Offset(0, 0.4), end: Offset.zero)
-            .animate(anim),
-        child: FadeTransition(opacity: anim, child: child),
+      duration: const Duration(milliseconds: 240),
+      transitionBuilder: (child, anim) => FadeTransition(
+        opacity: anim,
+        child: SlideTransition(
+          position: Tween(begin: const Offset(0, 0.35), end: Offset.zero)
+              .animate(CurvedAnimation(parent: anim, curve: Curves.easeOutCubic)),
+          child: child,
+        ),
       ),
       child: text == null
           ? const SizedBox.shrink()
           : Container(
               key: ValueKey(text),
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              padding: const EdgeInsets.fromLTRB(12, 11, 14, 11),
               decoration: BoxDecoration(
-                color: GameColors.ink.withValues(alpha: 0.92),
+                color: const Color(0xF20B1122),
                 borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: GameColors.yellow, width: 2),
+                border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
                 boxShadow: [
                   BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.3),
-                    blurRadius: 12,
-                    offset: const Offset(0, 6),
+                    color: Colors.black.withValues(alpha: 0.4),
+                    blurRadius: 18,
+                    offset: const Offset(0, 8),
                   ),
                 ],
               ),
               child: Row(
                 children: [
-                  const Icon(Icons.tips_and_updates_rounded,
-                      color: GameColors.yellow, size: 22),
-                  const SizedBox(width: 8),
-                  Expanded(child: Text(text!, style: GameText.label(14))),
+                  Container(
+                    width: 3,
+                    height: 26,
+                    decoration: BoxDecoration(
+                      color: accent,
+                      borderRadius: BorderRadius.circular(2),
+                      boxShadow: [BoxShadow(color: accent, blurRadius: 8)],
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(text!, style: GameText.label(13.5, color: GameColors.text)),
+                  ),
                 ],
               ),
             ),
@@ -1458,13 +1615,7 @@ class _TipBubble extends StatelessWidget {
 }
 
 // ============================================================== overlays
-/// Solid panel fill for overlays, so the board behind does not show through.
-const _overlayGradient = LinearGradient(
-  begin: Alignment.topCenter,
-  end: Alignment.bottomCenter,
-  colors: [Color(0xFF4A35B4), GameColors.panel],
-);
-
+/// Blurred scrim with a card that rises into place.
 class _Dim extends StatelessWidget {
   final Widget child;
   final VoidCallback? onTap;
@@ -1477,10 +1628,25 @@ class _Dim extends StatelessWidget {
       onTap: onTap,
       child: TweenAnimationBuilder<double>(
         tween: Tween(begin: 0, end: 1),
-        duration: const Duration(milliseconds: 260),
-        builder: (context, t, child) => ColoredBox(
-          color: Colors.black.withValues(alpha: 0.55 * t),
-          child: child,
+        duration: const Duration(milliseconds: 320),
+        curve: Curves.easeOutCubic,
+        builder: (context, t, child) => Stack(
+          fit: StackFit.expand,
+          children: [
+            BackdropFilter(
+              filter: ImageFilter.blur(sigmaX: 7 * t, sigmaY: 7 * t),
+              child: ColoredBox(
+                color: const Color(0xFF02040A).withValues(alpha: 0.62 * t),
+              ),
+            ),
+            Opacity(
+              opacity: t,
+              child: Transform.translate(
+                offset: Offset(0, 18 * (1 - t)),
+                child: Transform.scale(scale: 0.97 + 0.03 * t, child: child),
+              ),
+            ),
+          ],
         ),
         child: SafeArea(
           child: Center(
@@ -1498,34 +1664,49 @@ class _Dim extends StatelessWidget {
   }
 }
 
-class _PopIn extends StatelessWidget {
+class _OverlayCard extends StatelessWidget {
+  final Color accent;
   final Widget child;
-  final int delayMs;
-  const _PopIn({required this.child}) : delayMs = 0;
+  const _OverlayCard({required this.accent, required this.child});
 
   @override
   Widget build(BuildContext context) {
-    return TweenAnimationBuilder<double>(
-      tween: Tween(begin: 0, end: 1),
-      duration: Duration(milliseconds: 420 + delayMs),
-      curve: Interval(delayMs / (420 + delayMs), 1, curve: Curves.easeOutBack),
-      builder: (context, t, child) => Transform.scale(
-        scale: 0.6 + 0.4 * t,
-        child: Opacity(opacity: t.clamp(0.0, 1.0), child: child),
+    return GamePanel(
+      padding: const EdgeInsets.fromLTRB(22, 24, 22, 20),
+      radius: 28,
+      glow: accent,
+      borderColor: accent.withValues(alpha: 0.3),
+      gradient: const LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [Color(0xF5141C35), Color(0xF50A1022)],
       ),
       child: child,
     );
   }
 }
 
+Widget _buttonLabel(IconData? icon, String text, {bool trailingIcon = false}) {
+  final label = Flexible(
+    child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis),
+  );
+  if (icon == null) return label;
+  return Row(
+    mainAxisSize: MainAxisSize.min,
+    children: trailingIcon
+        ? [label, const SizedBox(width: 8), Icon(icon, size: 20)]
+        : [Icon(icon, size: 20), const SizedBox(width: 8), label],
+  );
+}
+
 IconData _mechanicIcon(Mechanic m) => switch (m) {
       Mechanic.keys => Icons.key_rounded,
-      Mechanic.bombs => Icons.local_fire_department_rounded,
-      Mechanic.timer => Icons.timer_rounded,
+      Mechanic.bombs => Icons.flare_rounded,
+      Mechanic.timer => Icons.timer_outlined,
       Mechanic.traps => Icons.change_history_rounded,
-      Mechanic.ghost => Icons.blur_on_rounded,
-      Mechanic.crystals => Icons.diamond_rounded,
-      Mechanic.moveLimit => Icons.directions_walk_rounded,
+      Mechanic.ghost => Icons.visibility_outlined,
+      Mechanic.crystals => Icons.hexagon_outlined,
+      Mechanic.moveLimit => Icons.route_rounded,
       Mechanic.oneWay => Icons.double_arrow_rounded,
       Mechanic.portal => Icons.cyclone_rounded,
     };
@@ -1535,14 +1716,15 @@ Color _mechanicColor(Mechanic m) => switch (m) {
       Mechanic.bombs => GameColors.orange,
       Mechanic.timer => GameColors.mint,
       Mechanic.traps => GameColors.red,
-      Mechanic.ghost => GameColors.purple,
+      Mechanic.ghost => GameColors.red,
       Mechanic.crystals => GameColors.cyan,
       Mechanic.moveLimit => GameColors.sky,
-      Mechanic.oneWay => GameColors.blue,
-      Mechanic.portal => GameColors.pink,
+      Mechanic.oneWay => GameColors.sky,
+      Mechanic.portal => GameColors.purple,
     };
 
 class _IntroLayer extends StatelessWidget {
+  final String kicker;
   final String title;
   final String goal;
   final LevelSetup setup;
@@ -1550,6 +1732,7 @@ class _IntroLayer extends StatelessWidget {
   final VoidCallback onStart;
 
   const _IntroLayer({
+    required this.kicker,
     required this.title,
     required this.goal,
     required this.setup,
@@ -1563,125 +1746,121 @@ class _IntroLayer extends StatelessWidget {
     final fresh = setup.newMechanic;
     final explain = fresh != null || setup.isBoss;
     final key = setup.isBoss && fresh == null ? 'boss' : fresh?.name;
+    final explainColor = fresh != null ? _mechanicColor(fresh) : GameColors.red;
     return _Dim(
       onTap: explain ? null : onStart,
-      child: _PopIn(
-        child: GamePanel(
-          padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [GameColors.lightOf(GameColors.panelLight, 0.04), GameColors.panel],
-          ),
-          borderColor: accent.withValues(alpha: 0.7),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              FittedBox(
-                fit: BoxFit.scaleDown,
-                child: OutlinedTitle(title, size: 40),
-              ),
-              const SizedBox(height: 6),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  const Icon(Icons.flag_rounded, color: GameColors.yellow, size: 20),
-                  const SizedBox(width: 6),
-                  Flexible(
-                    child: Text(goal,
-                        textAlign: TextAlign.center, style: GameText.title(16)),
-                  ),
+      child: _OverlayCard(
+        accent: accent,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                if (setup.isBoss) ...[
+                  const _Tag(text: 'BOSS', color: GameColors.red),
+                  const SizedBox(width: 8),
                 ],
-              ),
-              if (setup.mechanics.isNotEmpty) ...[
-                const SizedBox(height: 12),
-                Wrap(
-                  alignment: WrapAlignment.center,
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    for (final m in setup.mechanics)
-                      Container(
-                        padding: const EdgeInsets.fromLTRB(4, 4, 10, 4),
-                        decoration: BoxDecoration(
-                          color: Colors.black.withValues(alpha: 0.25),
-                          borderRadius: BorderRadius.circular(16),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            CircleAvatar(
-                              radius: 12,
-                              backgroundColor: _mechanicColor(m),
-                              child: Icon(_mechanicIcon(m),
-                                  size: 15, color: GameColors.ink),
-                            ),
-                            const SizedBox(width: 6),
-                            Text(l10n.t('mech_${m.name}'),
-                                style: GameText.label(12.5)),
-                          ],
-                        ),
-                      ),
-                  ],
+                Flexible(
+                  child: Text(kicker,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GameText.caps(11, color: accent)),
                 ),
               ],
-              if (explain && key != null) ...[
-                const SizedBox(height: 14),
-                Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: 0.25),
-                    borderRadius: BorderRadius.circular(18),
-                    border: Border.all(color: GameColors.yellow, width: 2),
-                  ),
-                  child: Column(
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
+            ),
+            const SizedBox(height: 10),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(title, style: GameText.display(34)),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(Icons.flag_outlined, color: accent, size: 18),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(goal,
+                      textAlign: TextAlign.center,
+                      style: GameText.body(14.5, color: GameColors.text)),
+                ),
+              ],
+            ),
+            if (setup.mechanics.isNotEmpty) ...[
+              const SizedBox(height: 16),
+              Wrap(
+                alignment: WrapAlignment.center,
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final m in setup.mechanics)
+                    Container(
+                      padding: const EdgeInsets.fromLTRB(5, 5, 12, 5),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.05),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
                         children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 8, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: GameColors.red,
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: Text(l10n.t('new_mechanic'),
-                                style: GameText.title(13)),
-                          ),
+                          GameIconTile(
+                              icon: _mechanicIcon(m), color: _mechanicColor(m), size: 26),
                           const SizedBox(width: 8),
-                          Flexible(
-                            child: Text(l10n.t('mech_$key'),
-                                style: GameText.display(22,
-                                    color: GameColors.yellow)),
-                          ),
+                          Text(l10n.t('mech_${m.name}'), style: GameText.label(12.5)),
                         ],
                       ),
-                      const SizedBox(height: 6),
-                      Text(
-                        l10n.t('mech_${key}_text'),
-                        textAlign: TextAlign.center,
-                        style: GameText.body(14.5),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-              const SizedBox(height: 16),
-              if (explain)
-                GameButton(
-                  onPressed: onStart,
-                  width: double.infinity,
-                  height: 56,
-                  glow: true,
-                  child: Text(l10n.t('got_it'),
-                      style: GameText.display(24, color: GameColors.ink)),
-                )
-              else
-                Text(l10n.t('tap_to_start'),
-                    style: GameText.label(14, color: GameColors.textMuted)),
+                    ),
+                ],
+              ),
             ],
-          ),
+            if (explain && key != null) ...[
+              const SizedBox(height: 16),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: explainColor.withValues(alpha: 0.07),
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(color: explainColor.withValues(alpha: 0.4)),
+                ),
+                child: Column(
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        _Tag(text: l10n.t('new_mechanic'), color: explainColor),
+                        const SizedBox(width: 10),
+                        Flexible(
+                          child: Text(l10n.t('mech_$key'), style: GameText.title(17)),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      l10n.t('mech_${key}_text'),
+                      textAlign: TextAlign.center,
+                      style: GameText.body(14),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+            const SizedBox(height: 22),
+            if (explain)
+              GameButton(
+                onPressed: onStart,
+                color: accent,
+                width: double.infinity,
+                height: 54,
+                glow: true,
+                child: Text(l10n.t('got_it')),
+              )
+            else
+              Text(upperCase(l10n.t('tap_to_start'), l10n.isTr),
+                  style: GameText.caps(10.5)),
+          ],
         ),
       ),
     );
@@ -1690,6 +1869,7 @@ class _IntroLayer extends StatelessWidget {
 
 class _PauseLayer extends StatelessWidget {
   final String title;
+  final Color accent;
   final VoidCallback onResume;
   final VoidCallback onRestart;
   final VoidCallback onHelp;
@@ -1697,6 +1877,7 @@ class _PauseLayer extends StatelessWidget {
 
   const _PauseLayer({
     required this.title,
+    required this.accent,
     required this.onResume,
     required this.onRestart,
     required this.onHelp,
@@ -1706,50 +1887,50 @@ class _PauseLayer extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    Widget button(String text, IconData icon, Color color, VoidCallback onTap) {
-      final dark = color.computeLuminance() > 0.5;
-      return Padding(
-        padding: const EdgeInsets.only(bottom: 12),
-        child: GameButton(
+    Widget ghost(IconData icon, String text, VoidCallback onTap) => GameButton(
           onPressed: onTap,
-          color: color,
-          width: double.infinity,
-          height: 56,
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(icon, color: dark ? GameColors.ink : Colors.white),
-              const SizedBox(width: 8),
-              Text(text,
-                  style: GameText.display(21,
-                      color: dark ? GameColors.ink : Colors.white)),
-            ],
-          ),
-        ),
-      );
-    }
-
+          variant: GameButtonVariant.ghost,
+          height: 50,
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          child: _buttonLabel(icon, text),
+        );
     return _Dim(
-      child: _PopIn(
-        child: GamePanel(
-          padding: const EdgeInsets.fromLTRB(20, 18, 20, 8),
-          gradient: _overlayGradient,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              OutlinedTitle(l10n.t('paused').toUpperCase(), size: 36),
-              Text(title, style: GameText.label(14, color: GameColors.textMuted)),
-              const SizedBox(height: 16),
-              button(l10n.t('resume'), Icons.play_arrow_rounded,
-                  GameColors.yellow, onResume),
-              button(l10n.t('restart'), Icons.replay_rounded, GameColors.blue,
-                  onRestart),
-              button(l10n.t('how_to_play'), Icons.help_outline_rounded,
-                  GameColors.purple, onHelp),
-              button(l10n.t('home'), Icons.home_rounded, GameColors.pink, onHome),
-              const _SoundToggleRow(),
-            ],
-          ),
+      child: _OverlayCard(
+        accent: accent,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(upperCase(l10n.t('paused'), l10n.isTr),
+                style: GameText.caps(11, color: accent)),
+            const SizedBox(height: 8),
+            Text(title, style: GameText.display(28)),
+            const SizedBox(height: 22),
+            GameButton(
+              onPressed: onResume,
+              color: accent,
+              glow: true,
+              width: double.infinity,
+              height: 54,
+              child: _buttonLabel(Icons.play_arrow_rounded, l10n.t('resume')),
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(child: ghost(Icons.restart_alt_rounded, l10n.t('restart'), onRestart)),
+                const SizedBox(width: 10),
+                Expanded(
+                    child: ghost(Icons.help_outline_rounded,
+                        l10n.isTr ? 'Kurallar' : 'Rules', onHelp)),
+              ],
+            ),
+            const SizedBox(height: 10),
+            SizedBox(
+              width: double.infinity,
+              child: ghost(Icons.home_outlined, l10n.t('home'), onHome),
+            ),
+            const SizedBox(height: 18),
+            const _SoundToggleRow(),
+          ],
         ),
       ),
     );
@@ -1761,33 +1942,46 @@ class _SoundToggleRow extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = context.l10n;
     final settings = ref.watch(settingsProvider).valueOrNull;
     final sound = settings?.soundEnabled ?? true;
     final haptics = settings?.hapticsEnabled ?? true;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          GameIconButton(
-            icon: sound ? Icons.volume_up_rounded : Icons.volume_off_rounded,
-            color: sound ? GameColors.mint : GameColors.panelDark,
-            iconColor: sound ? GameColors.ink : Colors.white,
-            tooltip: context.l10n.t('sound'),
-            onPressed: () =>
-                ref.read(settingsProvider.notifier).setSoundEnabled(!sound),
+    Widget toggle(bool on, IconData onIcon, IconData offIcon, String label,
+            VoidCallback onTap) =>
+        Expanded(
+          child: GameButton(
+            onPressed: onTap,
+            color: GameColors.mint,
+            variant: on ? GameButtonVariant.glass : GameButtonVariant.ghost,
+            height: 44,
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(on ? onIcon : offIcon, size: 19,
+                    color: on ? GameColors.mint : GameColors.textMuted),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GameText.label(13.5,
+                          color: on ? GameColors.text : GameColors.textMuted)),
+                ),
+              ],
+            ),
           ),
-          const SizedBox(width: 14),
-          GameIconButton(
-            icon: haptics ? Icons.vibration_rounded : Icons.phone_android_rounded,
-            color: haptics ? GameColors.mint : GameColors.panelDark,
-            iconColor: haptics ? GameColors.ink : Colors.white,
-            tooltip: context.l10n.t('haptics'),
-            onPressed: () =>
-                ref.read(settingsProvider.notifier).setHapticsEnabled(!haptics),
-          ),
-        ],
-      ),
+        );
+    return Row(
+      children: [
+        toggle(sound, Icons.volume_up_rounded, Icons.volume_off_rounded,
+            l10n.t('sound'),
+            () => ref.read(settingsProvider.notifier).setSoundEnabled(!sound)),
+        const SizedBox(width: 10),
+        toggle(haptics, Icons.vibration_rounded, Icons.mobile_off_rounded,
+            l10n.t('haptics'),
+            () => ref.read(settingsProvider.notifier).setHapticsEnabled(!haptics)),
+      ],
     );
   }
 }
@@ -1796,6 +1990,7 @@ class _FailLayer extends StatelessWidget {
   final FailReason reason;
   final int coins;
   final int cost;
+  final Color accent;
   final VoidCallback onExtra;
   final VoidCallback onRetry;
   final VoidCallback onHome;
@@ -1804,6 +1999,7 @@ class _FailLayer extends StatelessWidget {
     required this.reason,
     required this.coins,
     required this.cost,
+    required this.accent,
     required this.onExtra,
     required this.onRetry,
     required this.onHome,
@@ -1812,90 +2008,91 @@ class _FailLayer extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
+    final tr = l10n.isTr;
     final time = reason == FailReason.time;
     final canBuy = coins >= cost;
     return _Dim(
-      child: _PopIn(
-        child: GamePanel(
-          padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
-          gradient: _overlayGradient,
-          borderColor: GameColors.red.withValues(alpha: 0.7),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 84,
-                height: 84,
-                decoration: BoxDecoration(
-                  color: GameColors.red,
-                  shape: BoxShape.circle,
-                  boxShadow: [
-                    BoxShadow(
-                        color: GameColors.edgeOf(GameColors.red),
-                        offset: const Offset(0, 5)),
-                  ],
-                ),
-                child: Icon(
-                  time ? Icons.hourglass_bottom_rounded : Icons.directions_walk_rounded,
-                  color: Colors.white,
-                  size: 48,
-                ),
+      child: _OverlayCard(
+        accent: GameColors.red,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 74,
+              height: 74,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: GameColors.red.withValues(alpha: 0.1),
+                border: Border.all(color: GameColors.red.withValues(alpha: 0.6), width: 1.5),
+                boxShadow: [
+                  BoxShadow(color: GameColors.red.withValues(alpha: 0.3), blurRadius: 30),
+                ],
               ),
-              const SizedBox(height: 10),
-              OutlinedTitle(
-                (time ? l10n.t('time_up') : l10n.t('out_of_moves')).toUpperCase(),
-                size: 34,
-                colors: const [Colors.white, Color(0xFFFFB3BC)],
+              child: Icon(
+                time ? Icons.hourglass_empty_rounded : Icons.route_rounded,
+                color: GameColors.lightOf(GameColors.red, 0.1),
+                size: 32,
               ),
-              const SizedBox(height: 16),
-              GameButton(
-                onPressed: canBuy ? onExtra : null,
-                color: GameColors.mint,
-                width: double.infinity,
-                height: 60,
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Text(time ? l10n.t('extra_time') : l10n.t('extra_moves'),
-                        style: GameText.display(21, color: GameColors.ink)),
-                    const SizedBox(width: 10),
-                    const CoinIcon(size: 22),
-                    const SizedBox(width: 4),
-                    Text('$cost', style: GameText.display(21, color: GameColors.ink)),
-                  ],
-                ),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              time ? l10n.t('time_up') : l10n.t('out_of_moves'),
+              textAlign: TextAlign.center,
+              style: GameText.display(26),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              tr
+                  ? 'Kaldığın yerden devam edebilir ya da baştan deneyebilirsin.'
+                  : 'Continue from here or start the level again.',
+              textAlign: TextAlign.center,
+              style: GameText.body(14),
+            ),
+            const SizedBox(height: 22),
+            GameButton(
+              onPressed: canBuy ? onExtra : null,
+              color: GameColors.mint,
+              glow: canBuy,
+              width: double.infinity,
+              height: 54,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Text(time ? l10n.t('extra_time') : l10n.t('extra_moves')),
+                  const SizedBox(width: 12),
+                  const CoinIcon(size: 18),
+                  const SizedBox(width: 5),
+                  Text('$cost',
+                      style: GameText.number(16,
+                          color: canBuy ? GameColors.ink : GameColors.textMuted)),
+                ],
               ),
-              if (!canBuy)
-                Padding(
-                  padding: const EdgeInsets.only(top: 6),
-                  child: Text(l10n.t('not_enough_coins'),
-                      style: GameText.label(12.5, color: GameColors.textMuted)),
-                ),
-              const SizedBox(height: 12),
-              GameButton(
-                onPressed: onRetry,
-                width: double.infinity,
-                height: 56,
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    const Icon(Icons.replay_rounded, color: GameColors.ink),
-                    const SizedBox(width: 8),
-                    Text(l10n.t('retry'),
-                        style: GameText.display(21, color: GameColors.ink)),
-                  ],
-                ),
+            ),
+            if (!canBuy)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(l10n.t('not_enough_coins'),
+                    style: GameText.body(12.5, color: GameColors.textMuted)),
               ),
-              const SizedBox(height: 12),
-              GameButton(
-                onPressed: onHome,
-                color: GameColors.panelLight,
-                width: double.infinity,
-                height: 50,
-                child: Text(l10n.t('home'), style: GameText.display(19)),
-              ),
-            ],
-          ),
+            const SizedBox(height: 10),
+            GameButton(
+              onPressed: onRetry,
+              color: accent,
+              variant: canBuy ? GameButtonVariant.ghost : GameButtonVariant.solid,
+              glow: !canBuy,
+              width: double.infinity,
+              height: 52,
+              child: _buttonLabel(Icons.restart_alt_rounded, l10n.t('retry')),
+            ),
+            const SizedBox(height: 10),
+            GameButton(
+              onPressed: onHome,
+              variant: GameButtonVariant.ghost,
+              width: double.infinity,
+              height: 48,
+              child: _buttonLabel(Icons.home_outlined, l10n.t('home')),
+            ),
+          ],
         ),
       ),
     );
@@ -1905,6 +2102,8 @@ class _FailLayer extends StatelessWidget {
 class _WinLayer extends StatefulWidget {
   final _WinData data;
   final GameMode mode;
+  final String title;
+  final Color accent;
   final bool lastLevel;
   final VoidCallback onStar;
   final VoidCallback onNext;
@@ -1914,6 +2113,8 @@ class _WinLayer extends StatefulWidget {
   const _WinLayer({
     required this.data,
     required this.mode,
+    required this.title,
+    required this.accent,
     required this.lastLevel,
     required this.onStar,
     required this.onNext,
@@ -1933,7 +2134,7 @@ class _WinLayerState extends State<_WinLayer> {
   void initState() {
     super.initState();
     for (var i = 0; i < widget.data.stars; i++) {
-      _timers.add(Timer(Duration(milliseconds: 450 + i * 380), () {
+      _timers.add(Timer(Duration(milliseconds: 520 + i * 360), () {
         if (!mounted) return;
         setState(() => _shownStars = i + 1);
         widget.onStar();
@@ -1952,8 +2153,10 @@ class _WinLayerState extends State<_WinLayer> {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
+    final tr = l10n.isTr;
     final d = widget.data;
-    final title = widget.mode == GameMode.daily
+    final accent = widget.accent;
+    final headline = widget.mode == GameMode.daily
         ? l10n.t('daily_done')
         : widget.mode == GameMode.endless
             ? l10n.t('stage_clear')
@@ -1968,34 +2171,37 @@ class _WinLayerState extends State<_WinLayer> {
         widget.mode == GameMode.endless;
     final secs = d.seconds;
 
-    Widget stat(IconData icon, String value, String label, Color color) =>
-        Expanded(
+    Widget stat(String value, String label) => Expanded(
           child: Column(
             children: [
-              Icon(icon, color: color, size: 22),
-              Text(value, style: GameText.title(18)),
-              Text(label,
-                  style: GameText.label(11, color: GameColors.textMuted),
+              Text(value, style: GameText.number(20)),
+              const SizedBox(height: 4),
+              Text(upperCase(label, tr),
                   maxLines: 1,
-                  overflow: TextOverflow.ellipsis),
+                  overflow: TextOverflow.ellipsis,
+                  style: GameText.caps(9)),
             ],
           ),
         );
-
-    Widget bonus(String label, int value, Color color) => Container(
-          margin: const EdgeInsets.only(top: 6),
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-          decoration: BoxDecoration(
-            color: color.withValues(alpha: 0.18),
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: color.withValues(alpha: 0.5)),
-          ),
+    Widget divider() => Container(
+          width: 1,
+          height: 30,
+          color: Colors.white.withValues(alpha: 0.08),
+        );
+    Widget bonus(String label, int value, Color color) => Padding(
+          padding: const EdgeInsets.only(top: 8),
           child: Row(
             children: [
-              Expanded(child: Text(label, style: GameText.label(13.5))),
-              Text('+$value', style: GameText.title(15, color: color)),
-              const SizedBox(width: 4),
-              const CoinIcon(size: 16),
+              Container(
+                width: 6,
+                height: 6,
+                decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+              ),
+              const SizedBox(width: 10),
+              Expanded(child: Text(label, style: GameText.body(13.5, color: GameColors.text))),
+              Text('+$value', style: GameText.number(13.5, color: color)),
+              const SizedBox(width: 5),
+              const CoinIcon(size: 14),
             ],
           ),
         );
@@ -2003,164 +2209,183 @@ class _WinLayerState extends State<_WinLayer> {
     return Stack(
       children: [
         _Dim(
-          child: _PopIn(
-            child: GamePanel(
-              padding: const EdgeInsets.fromLTRB(18, 16, 18, 18),
-              gradient: _overlayGradient,
-              borderColor: GameColors.yellow.withValues(alpha: 0.8),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: OutlinedTitle(title.toUpperCase(), size: 38),
-                  ),
-                  const SizedBox(height: 10),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      for (var i = 0; i < 3; i++)
-                        Padding(
-                          padding: EdgeInsets.only(
-                              bottom: i == 1 ? 14 : 0, left: 4, right: 4),
-                          child: AnimatedScale(
-                            scale: i < _shownStars ? 1 : 0.75,
-                            duration: const Duration(milliseconds: 380),
-                            curve: Curves.elasticOut,
-                            child: GameStar(
-                              filled: i < _shownStars,
-                              size: i == 1 ? 74 : 60,
-                            ),
+          child: _OverlayCard(
+            accent: accent,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  upperCase('${widget.title} · ${tr ? 'tamamlandı' : 'cleared'}', tr),
+                  textAlign: TextAlign.center,
+                  style: GameText.caps(10.5, color: accent),
+                ),
+                const SizedBox(height: 8),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(headline, style: GameText.display(32)),
+                ),
+                const SizedBox(height: 18),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    for (var i = 0; i < 3; i++)
+                      Padding(
+                        padding:
+                            EdgeInsets.only(bottom: i == 1 ? 12 : 0, left: 6, right: 6),
+                        child: AnimatedScale(
+                          scale: i < _shownStars ? 1 : 0.82,
+                          duration: const Duration(milliseconds: 420),
+                          curve: Curves.easeOutBack,
+                          child: GameStar(
+                            filled: i < _shownStars,
+                            size: i == 1 ? 62 : 50,
                           ),
                         ),
-                    ],
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 18),
+                Container(
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.04),
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(color: Colors.white.withValues(alpha: 0.07)),
                   ),
-                  const SizedBox(height: 10),
-                  Row(
+                  child: Row(
                     children: [
-                      stat(Icons.directions_walk_rounded, '${d.moves}',
-                          l10n.t('moves_label'), GameColors.sky),
-                      stat(Icons.timer_rounded,
-                          '${secs ~/ 60}:${(secs % 60).toString().padLeft(2, '0')}',
-                          l10n.t('time'), GameColors.mint),
-                      stat(Icons.local_fire_department_rounded,
-                          'x${d.bestCombo}', l10n.t('best_combo'),
-                          GameColors.orange),
+                      stat('${d.moves}', l10n.t('moves_label')),
+                      divider(),
+                      stat('${secs ~/ 60}:${(secs % 60).toString().padLeft(2, '0')}',
+                          l10n.t('time')),
+                      divider(),
+                      stat('x${d.bestCombo}', l10n.t('best_combo')),
                     ],
                   ),
-                  const SizedBox(height: 12),
-                  Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                    decoration: BoxDecoration(
-                      color: Colors.black.withValues(alpha: 0.3),
-                      borderRadius: BorderRadius.circular(20),
+                ),
+                const SizedBox(height: 16),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    const CoinIcon(size: 26),
+                    const SizedBox(width: 10),
+                    CountUpText(
+                      value: d.total,
+                      prefix: '+',
+                      style: GameText.display(28, color: GameColors.yellow),
                     ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
+                  ],
+                ),
+                if (d.replay)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text(l10n.t('replay_reward'),
+                        style: GameText.body(12, color: GameColors.textMuted)),
+                  ),
+                if (d.dailyBonus > 0 || d.questCoins > 0 || d.weeklyCoins > 0)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Column(
                       children: [
-                        const CoinIcon(size: 34),
-                        const SizedBox(width: 8),
-                        CountUpText(
-                          value: d.total,
-                          prefix: '+',
-                          style: GameText.display(32, color: GameColors.yellow),
+                        if (d.dailyBonus > 0)
+                          bonus(l10n.t('daily_bonus'), d.dailyBonus, GameColors.orange),
+                        if (d.questCoins > 0)
+                          bonus(l10n.t('quest_bonus'), d.questCoins, GameColors.mint),
+                        if (d.weeklyCoins > 0)
+                          bonus(l10n.t('weekly_bonus'), d.weeklyCoins, GameColors.purple),
+                      ],
+                    ),
+                  ),
+                if (widget.mode == GameMode.daily && d.streak > 0)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 12),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        const Icon(Icons.local_fire_department_rounded,
+                            color: GameColors.orange, size: 20),
+                        const SizedBox(width: 6),
+                        Text(
+                          tr ? '${d.streak} günlük seri' : '${d.streak}-day streak',
+                          style: GameText.title(15, color: GameColors.orange),
                         ),
                       ],
                     ),
                   ),
-                  if (d.replay)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 6),
-                      child: Text(l10n.t('replay_reward'),
-                          style: GameText.label(12, color: GameColors.textMuted)),
-                    ),
-                  if (d.dailyBonus > 0)
-                    bonus(l10n.t('daily_bonus'), d.dailyBonus, GameColors.orange),
-                  if (d.questCoins > 0)
-                    bonus(l10n.t('quest_bonus'), d.questCoins, GameColors.mint),
-                  if (d.weeklyCoins > 0)
-                    bonus(l10n.t('weekly_bonus'), d.weeklyCoins, GameColors.purple),
-                  if (widget.mode == GameMode.daily && d.streak > 0)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 8),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          const Icon(Icons.local_fire_department_rounded,
-                              color: GameColors.orange),
-                          const SizedBox(width: 4),
-                          Text(
-                            l10n.isTr
-                                ? '${d.streak} günlük seri!'
-                                : '${d.streak}-day streak!',
-                            style: GameText.title(16, color: GameColors.orange),
-                          ),
-                        ],
-                      ),
-                    ),
-                  for (final badge in d.badges)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 6),
-                      child: Text(
-                        '${badge.emoji}  ${l10n.t('new_badge')}: ${badge.title}',
-                        style: GameText.title(14, color: GameColors.yellow),
-                      ),
-                    ),
-                  const SizedBox(height: 16),
-                  if (hasNext)
-                    GameButton(
-                      onPressed: widget.onNext,
-                      width: double.infinity,
-                      height: 60,
-                      glow: true,
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Text(
-                            widget.mode == GameMode.endless
-                                ? l10n.t('next_stage')
-                                : l10n.t('next_level'),
-                            style: GameText.display(23, color: GameColors.ink),
-                          ),
-                          const SizedBox(width: 6),
-                          const Icon(Icons.play_arrow_rounded,
-                              color: GameColors.ink, size: 30),
-                        ],
-                      ),
-                    ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: GameButton(
-                          onPressed: widget.onReplay,
-                          color: GameColors.blue,
-                          height: 52,
-                          child: const Icon(Icons.replay_rounded,
-                              color: Colors.white, size: 28),
+                for (final badge in d.badges)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 10),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        GameIconTile(
+                            icon: badgeStyle(badge.id).$1,
+                            color: badgeStyle(badge.id).$2,
+                            size: 28),
+                        const SizedBox(width: 10),
+                        Flexible(
+                          child: Text('${l10n.t('new_badge')}: ${badge.title}',
+                              style: GameText.title(14, color: GameColors.yellow)),
                         ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: GameButton(
-                          onPressed: widget.onHome,
-                          color: hasNext ? GameColors.pink : GameColors.yellow,
-                          height: 52,
-                          child: Icon(Icons.home_rounded,
-                              color: hasNext ? Colors.white : GameColors.ink,
-                              size: 28),
-                        ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
+                const SizedBox(height: 22),
+                if (hasNext) ...[
+                  GameButton(
+                    onPressed: widget.onNext,
+                    color: accent,
+                    width: double.infinity,
+                    height: 56,
+                    glow: true,
+                    child: _buttonLabel(
+                      Icons.arrow_forward_rounded,
+                      widget.mode == GameMode.endless
+                          ? l10n.t('next_stage')
+                          : l10n.t('next_level'),
+                      trailingIcon: true,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
                 ],
-              ),
+                Row(
+                  children: [
+                    Expanded(
+                      child: GameButton(
+                        onPressed: widget.onReplay,
+                        variant: GameButtonVariant.ghost,
+                        height: 48,
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        child: _buttonLabel(
+                            Icons.replay_rounded, tr ? 'Tekrar' : 'Replay'),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: GameButton(
+                        onPressed: widget.onHome,
+                        color: accent,
+                        variant: hasNext ? GameButtonVariant.ghost : GameButtonVariant.solid,
+                        height: 48,
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        child: _buttonLabel(Icons.home_outlined, l10n.t('home')),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
             ),
           ),
         ),
-        const Positioned.fill(child: IgnorePointer(child: ConfettiBurst())),
+        Positioned.fill(
+          child: IgnorePointer(
+            child: ConfettiBurst(
+              origin: const Alignment(0, -0.42),
+              colors: [accent, Colors.white, GameColors.gold, accent],
+            ),
+          ),
+        ),
       ],
     );
   }

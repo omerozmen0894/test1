@@ -42,7 +42,7 @@ class ProfileScreen extends ConsumerWidget {
 
     return GameScaffold(
       title: tr('PROFİL', 'PROFILE'),
-      accent: GameColors.pink,
+      accent: GameColors.purple,
       actions: [
         GameIconButton(
           icon: Icons.settings_rounded,
@@ -60,23 +60,38 @@ class ProfileScreen extends ConsumerWidget {
                 16, 6, 16, 24 + MediaQuery.paddingOf(context).bottom),
             children: [
               GamePanel(
-                padding: const EdgeInsets.all(16),
-                gradient: LinearGradient(colors: [
-                  GameColors.pink.withValues(alpha: 0.9),
-                  GameColors.purple.withValues(alpha: 0.9),
-                ]),
+                padding: const EdgeInsets.all(18),
+                radius: 24,
+                glow: GameColors.purple,
+                borderColor: GameColors.purple.withValues(alpha: 0.3),
                 child: Column(
                   children: [
                     Row(
                       children: [
-                        CircleAvatar(
-                          radius: 36,
-                          backgroundColor: Colors.white,
-                          child: Text(
-                            name.isEmpty
-                                ? '?'
-                                : name.characters.first.toUpperCase(),
-                            style: GameText.display(34, color: GameColors.pink),
+                        Container(
+                          width: 68,
+                          height: 68,
+                          padding: const EdgeInsets.all(2),
+                          decoration: const BoxDecoration(
+                            shape: BoxShape.circle,
+                            gradient: LinearGradient(
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                              colors: [GameColors.cyan, GameColors.purple],
+                            ),
+                          ),
+                          child: Container(
+                            decoration: const BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: Color(0xFF111A31),
+                            ),
+                            alignment: Alignment.center,
+                            child: Text(
+                              name.isEmpty
+                                  ? '?'
+                                  : name.characters.first.toUpperCase(),
+                              style: GameText.title(26),
+                            ),
                           ),
                         ),
                         const SizedBox(width: 14),
@@ -87,7 +102,7 @@ class ProfileScreen extends ConsumerWidget {
                               Text(name,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: GameText.display(26)),
+                                  style: GameText.display(22)),
                               Text(
                                 offline || user == null
                                     ? l10n.t('offline_note')
@@ -96,26 +111,25 @@ class ProfileScreen extends ConsumerWidget {
                                         : (user.email ?? l10n.t('no_email')),
                                 maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
-                                style: GameText.label(13,
-                                    color: Colors.white.withValues(alpha: 0.85)),
+                                style: GameText.body(12.5),
                               ),
                             ],
                           ),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 14),
+                    const SizedBox(height: 18),
                     Row(
                       children: [
-                        Text(tr('Kampanya', 'Campaign'),
-                            style: GameText.label(13)),
+                        Text(upperCase(tr('Kampanya', 'Campaign'), l10n.isTr),
+                            style: GameText.caps(10.5)),
                         const Spacer(),
                         Text('$done / $totalCampaignLevels',
-                            style: GameText.title(14)),
+                            style: GameText.number(13, color: GameColors.textSoft)),
                       ],
                     ),
-                    const SizedBox(height: 6),
-                    GameProgressBar(value: rate, color: GameColors.yellow),
+                    const SizedBox(height: 8),
+                    GameProgressBar(value: rate, color: GameColors.purple, height: 5),
                   ],
                 ),
               ),
@@ -141,25 +155,29 @@ class ProfileScreen extends ConsumerWidget {
                     color: GameColors.orange,
                   ),
                   _ProfileStat(
-                    icon: const Text('🔥', style: TextStyle(fontSize: 26)),
+                    icon: const Icon(Icons.local_fire_department_rounded,
+                        color: GameColors.orange, size: 26),
                     label: tr('Seri', 'Streak'),
                     value: '${streak?.currentStreak ?? 0}',
                     color: GameColors.red,
                   ),
                   _ProfileStat(
-                    icon: const Text('🏆', style: TextStyle(fontSize: 26)),
+                    icon: const Icon(Icons.emoji_events_outlined,
+                        color: GameColors.purple, size: 26),
                     label: tr('En iyi seri', 'Best streak'),
                     value: '${streak?.bestStreak ?? 0}',
                     color: GameColors.purple,
                   ),
                   _ProfileStat(
-                    icon: const Text('📅', style: TextStyle(fontSize: 26)),
+                    icon: const Icon(Icons.calendar_today_rounded,
+                        color: GameColors.sky, size: 22),
                     label: tr('Günlük', 'Daily'),
                     value: '${dailyStatus?.totalDays ?? 0}',
                     color: GameColors.sky,
                   ),
                   _ProfileStat(
-                    icon: const Text('🏅', style: TextStyle(fontSize: 26)),
+                    icon: const Icon(Icons.military_tech_rounded,
+                        color: GameColors.mint, size: 26),
                     label: tr('Rozet', 'Badges'),
                     value: '${streak?.unlockedBadges.length ?? 0}',
                     color: GameColors.mint,
@@ -169,7 +187,8 @@ class ProfileScreen extends ConsumerWidget {
               const SizedBox(height: 14),
               if (daily != null)
                 _ProgressCard(
-                  emoji: '⚡',
+                  icon: Icons.bolt_rounded,
+                  color: GameColors.yellow,
                   title: l10n.t('daily_quests'),
                   subtitle: tr(
                       '${daily.completedCount}/${daily.totalCount} tamamlandı',
@@ -183,7 +202,8 @@ class ProfileScreen extends ConsumerWidget {
               if (weekly != null) ...[
                 const SizedBox(height: 10),
                 _ProgressCard(
-                  emoji: '🌟',
+                  icon: Icons.star_outline_rounded,
+                  color: GameColors.gold,
                   title: l10n.isTr ? weekly.titleTr : weekly.titleEn,
                   subtitle:
                       '${weekly.progress.clamp(0, weekly.target).toInt()} / ${weekly.target}',
@@ -217,9 +237,9 @@ class _ProfileStat extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(8),
       decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.22),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: color.withValues(alpha: 0.55), width: 1.5),
+        color: Colors.white.withValues(alpha: 0.035),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: color.withValues(alpha: 0.28)),
       ),
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
@@ -228,12 +248,13 @@ class _ProfileStat extends StatelessWidget {
           const SizedBox(height: 4),
           FittedBox(
             fit: BoxFit.scaleDown,
-            child: Text(value, style: GameText.display(24)),
+            child: Text(value, style: GameText.number(22)),
           ),
+          const SizedBox(height: 2),
           FittedBox(
             fit: BoxFit.scaleDown,
             child: Text(label,
-                style: GameText.label(12, color: GameColors.textSoft)),
+                style: GameText.body(11.5, color: GameColors.textMuted)),
           ),
         ],
       ),
@@ -242,14 +263,16 @@ class _ProfileStat extends StatelessWidget {
 }
 
 class _ProgressCard extends StatelessWidget {
-  final String emoji;
+  final IconData icon;
+  final Color color;
   final String title;
   final String subtitle;
   final double ratio;
   final int reward;
 
   const _ProgressCard({
-    required this.emoji,
+    required this.icon,
+    required this.color,
     required this.title,
     required this.subtitle,
     required this.ratio,
@@ -264,27 +287,27 @@ class _ProgressCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              Text(emoji, style: const TextStyle(fontSize: 26)),
-              const SizedBox(width: 10),
+              GameIconTile(icon: icon, color: color, size: 40),
+              const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(title, style: GameText.title(16)),
-                    Text(subtitle, style: GameText.body(13)),
+                    Text(title, style: GameText.title(15)),
+                    Text(subtitle, style: GameText.body(12.5, color: GameColors.textMuted)),
                   ],
                 ),
               ),
-              const CoinIcon(size: 20),
-              const SizedBox(width: 4),
-              Text('+$reward', style: GameText.title(15, color: GameColors.yellow)),
+              const CoinIcon(size: 16),
+              const SizedBox(width: 5),
+              Text('+$reward', style: GameText.number(14, color: GameColors.yellow)),
             ],
           ),
           const SizedBox(height: 10),
           GameProgressBar(
             value: ratio.clamp(0.0, 1.0).toDouble(),
-            height: 12,
-            color: GameColors.mint,
+            height: 4,
+            color: color,
           ),
         ],
       ),

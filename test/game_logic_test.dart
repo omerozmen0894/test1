@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:wrap_maze/core/maze_generator.dart';
 import 'package:wrap_maze/core/models/maze_model.dart';
+import 'package:wrap_maze/features/game/game_board.dart';
 import 'package:wrap_maze/features/game/game_session.dart';
 import 'package:wrap_maze/features/game/level_setup.dart';
 
@@ -175,5 +176,32 @@ void main() {
     expect(setup.portals, isNotEmpty);
     final s = playSolution(setup);
     expect(s.status, SessionStatus.won);
+  });
+
+  test('stranded tiles are flagged once the line cuts them off', () {
+    const maze = MazeConfig(
+      size: 4,
+      start: Cell(0, 0),
+      end: Cell(3, 0),
+      walls: [],
+      levelNumber: 0,
+      isCustom: true,
+    );
+    final session = GameSession(LevelSetup.forCustom(maze));
+    expect(findStrandedCells(session), isEmpty);
+    for (final d in [
+      Direction.down,
+      Direction.right,
+      Direction.right,
+      Direction.up,
+    ]) {
+      session.move(d);
+    }
+    // The head at (0, 2) still touches (0, 1).
+    expect(findStrandedCells(session), isEmpty);
+    session.move(Direction.right);
+    expect(findStrandedCells(session), {const Cell(0, 1)});
+    session.undo();
+    expect(findStrandedCells(session), isEmpty);
   });
 }

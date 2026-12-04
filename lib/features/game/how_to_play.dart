@@ -33,9 +33,10 @@ class HowToPlaySheet extends StatelessWidget {
           gradient: LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
-            colors: [GameColors.panelLight, GameColors.panel],
+            colors: [Color(0xFF141C35), Color(0xFF0A1022)],
           ),
-          borderRadius: BorderRadius.vertical(top: Radius.circular(30)),
+          border: Border(top: BorderSide(color: Color(0x1FFFFFFF))),
+          borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
         ),
         child: SafeArea(
           top: false,
@@ -49,13 +50,14 @@ class HowToPlaySheet extends StatelessWidget {
                     width: 44,
                     height: 5,
                     decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.35),
+                      color: Colors.white.withValues(alpha: 0.2),
                       borderRadius: BorderRadius.circular(3),
                     ),
                   ),
                 ),
                 const SizedBox(height: 10),
-                OutlinedTitle(l10n.t('how_to_play'), size: 32),
+                Text(l10n.t('how_to_play').replaceAll('?', ''),
+                    textAlign: TextAlign.center, style: GameText.display(26)),
                 const SizedBox(height: 10),
                 const Center(child: _TutorialDemo()),
                 const SizedBox(height: 12),
@@ -93,9 +95,9 @@ class HowToPlaySheet extends StatelessWidget {
                 const SizedBox(height: 8),
                 GameButton(
                   onPressed: () => Navigator.pop(context),
-                  height: 58,
-                  child: Text(l10n.t('got_it'),
-                      style: GameText.display(24, color: GameColors.ink)),
+                  glow: true,
+                  height: 54,
+                  child: Text(l10n.t('got_it')),
                 ),
               ],
             ),
@@ -125,23 +127,12 @@ class _Line extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: 10),
       child: GamePanel(
         padding: const EdgeInsets.all(12),
-        color: Colors.black.withValues(alpha: 0.18),
+        color: Colors.white.withValues(alpha: 0.035),
         radius: 18,
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Container(
-              width: 42,
-              height: 42,
-              decoration: BoxDecoration(
-                color: color,
-                borderRadius: BorderRadius.circular(14),
-                boxShadow: [
-                  BoxShadow(color: GameColors.edgeOf(color), offset: const Offset(0, 3)),
-                ],
-              ),
-              child: Icon(icon, color: Colors.white),
-            ),
+            GameIconTile(icon: icon, color: color, size: 42),
             const SizedBox(width: 12),
             Expanded(
               child: Column(

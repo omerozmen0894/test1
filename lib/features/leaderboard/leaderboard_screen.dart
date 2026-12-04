@@ -101,7 +101,6 @@ class _TabChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = selected ? GameColors.yellow : GameColors.panelLight;
     return GestureDetector(
       onTap: onTap,
       child: AnimatedContainer(
@@ -110,18 +109,22 @@ class _TabChip extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 6),
         alignment: Alignment.center,
         decoration: BoxDecoration(
-          color: color,
-          borderRadius: BorderRadius.circular(16),
-          boxShadow: [
-            BoxShadow(color: GameColors.edgeOf(color), offset: const Offset(0, 4)),
-          ],
+          color: selected
+              ? GameColors.purple.withValues(alpha: 0.16)
+              : Colors.white.withValues(alpha: 0.04),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: selected
+                ? GameColors.purple.withValues(alpha: 0.7)
+                : Colors.white.withValues(alpha: 0.08),
+          ),
         ),
         child: FittedBox(
           fit: BoxFit.scaleDown,
           child: Text(label,
               maxLines: 1,
-              style: GameText.title(15,
-                  color: selected ? GameColors.ink : Colors.white)),
+              style: GameText.label(14,
+                  color: selected ? GameColors.text : GameColors.textSoft)),
         ),
       ),
     );
@@ -134,7 +137,7 @@ class _OfflineNotice extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return _Message(
-      emoji: '📡',
+      icon: Icons.wifi_off_rounded,
       text: _tr(
           context,
           'Çevrimiçi sıralama için internet bağlantısı ve hesap gerekli. Bu cihazdaki skorları yerel sıralamada görebilirsin.',
@@ -145,6 +148,7 @@ class _OfflineNotice extends StatelessWidget {
           MaterialPageRoute(builder: (_) => const OfflineLeaderboardScreen()),
         ),
         color: GameColors.sky,
+        variant: GameButtonVariant.glass,
         height: 52,
         child: Text(context.l10n.t('home_local'),
             style: GameText.title(17)),
@@ -154,11 +158,11 @@ class _OfflineNotice extends StatelessWidget {
 }
 
 class _Message extends StatelessWidget {
-  final String emoji;
+  final IconData icon;
   final String text;
   final Widget? action;
 
-  const _Message({required this.emoji, required this.text, this.action});
+  const _Message({required this.icon, required this.text, this.action});
 
   @override
   Widget build(BuildContext context) {
@@ -169,8 +173,17 @@ class _Message extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(emoji, style: const TextStyle(fontSize: 52)),
-              const SizedBox(height: 10),
+              Container(
+                width: 60,
+                height: 60,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: Colors.white.withValues(alpha: 0.05),
+                  border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
+                ),
+                child: Icon(icon, color: GameColors.textSoft, size: 28),
+              ),
+              const SizedBox(height: 14),
               Text(text,
                   textAlign: TextAlign.center, style: GameText.body(15)),
               if (action != null) ...[
@@ -186,10 +199,10 @@ class _Message extends StatelessWidget {
 }
 
 Widget _loading() => const Center(
-    child: CircularProgressIndicator(color: GameColors.yellow));
+    child: CircularProgressIndicator());
 
 Widget _error(BuildContext context) => _Message(
-      emoji: '🛰️',
+      icon: Icons.cloud_off_rounded,
       text: _tr(context, 'Sıralama yüklenemedi. İnternet bağlantını kontrol et.',
           'Could not load the ranking. Check your connection.'),
     );
@@ -211,7 +224,7 @@ class _LevelLeaderboard extends ConsumerWidget {
       data: (items) {
         if (items.isEmpty) {
           return _Message(
-            emoji: '🏁',
+            icon: Icons.flag_outlined,
             text: period == null
                 ? _tr(context, 'Henüz skor yok. İlk sen ol!',
                     'No scores yet. Be the first!')
@@ -250,7 +263,7 @@ class _EndlessLeaderboard extends ConsumerWidget {
       data: (items) {
         if (items.isEmpty) {
           return _Message(
-            emoji: '♾️',
+            icon: Icons.all_inclusive_rounded,
             text: _tr(context, 'Sonsuz modda henüz skor yok.',
                 'No endless scores yet.'),
           );
@@ -340,17 +353,28 @@ class _PodiumCard extends StatelessWidget {
     final tall = rank == 1;
     return Column(
       children: [
-        Text(rank == 1 ? '👑' : rank == 2 ? '🥈' : '🥉',
-            style: TextStyle(fontSize: tall ? 34 : 26)),
-        const SizedBox(height: 4),
-        CircleAvatar(
-          radius: tall ? 30 : 24,
-          backgroundColor: Colors.white,
-          child: CircleAvatar(
-            radius: tall ? 27 : 21,
-            backgroundColor: item.isMe ? GameColors.pink : GameColors.purple,
-            child: Text(item.initial,
-                style: GameText.display(tall ? 24 : 19)),
+        Icon(
+          rank == 1 ? Icons.workspace_premium_rounded : Icons.military_tech_rounded,
+          color: color,
+          size: tall ? 30 : 24,
+        ),
+        const SizedBox(height: 6),
+        Container(
+          width: tall ? 60 : 48,
+          height: tall ? 60 : 48,
+          padding: const EdgeInsets.all(2),
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: color,
+            boxShadow: [BoxShadow(color: color.withValues(alpha: 0.35), blurRadius: 16)],
+          ),
+          child: Container(
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: item.isMe ? const Color(0xFF1B2547) : const Color(0xFF111A31),
+            ),
+            alignment: Alignment.center,
+            child: Text(item.initial, style: GameText.title(tall ? 22 : 18)),
           ),
         ),
         const SizedBox(height: 4),

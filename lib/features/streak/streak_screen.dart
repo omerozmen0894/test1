@@ -46,8 +46,7 @@ class StreakScreen extends ConsumerWidget {
       title: _tr(context, 'SERİ', 'STREAK'),
       accent: GameColors.orange,
       body: streakAsync.when(
-        loading: () => const Center(
-            child: CircularProgressIndicator(color: GameColors.yellow)),
+        loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, _) =>
             Center(child: Text('$e', style: GameText.body(14))),
         data: (streak) => Center(
@@ -60,15 +59,11 @@ class StreakScreen extends ConsumerWidget {
                 _StreakHero(streak: streak),
                 const SizedBox(height: 18),
                 _CalendarView(streak: streak),
-                const SizedBox(height: 18),
-                Text(_tr(context, 'ROZETLER', 'BADGES'),
-                    style: GameText.title(16, color: GameColors.textSoft)),
-                const SizedBox(height: 10),
+                const SizedBox(height: 24),
+                SectionHeader(_tr(context, 'ROZETLER', 'BADGES')),
                 _BadgeGrid(streak: streak),
-                const SizedBox(height: 18),
-                Text(_tr(context, 'HEDEFLER', 'GOALS'),
-                    style: GameText.title(16, color: GameColors.textSoft)),
-                const SizedBox(height: 10),
+                const SizedBox(height: 24),
+                SectionHeader(_tr(context, 'HEDEFLER', 'GOALS')),
                 ..._buildGoals(context, streak),
               ],
             ),
@@ -95,10 +90,14 @@ class StreakScreen extends ConsumerWidget {
             child: GamePanel(
               padding: const EdgeInsets.all(12),
               radius: 18,
-              borderColor: unlocked ? GameColors.mint : null,
+              borderColor: unlocked ? GameColors.mint.withValues(alpha: 0.4) : null,
               child: Row(
                 children: [
-                  Text(g.$2.emoji, style: const TextStyle(fontSize: 30)),
+                  GameIconTile(
+                    icon: badgeStyle(g.$2.id).$1,
+                    color: unlocked ? badgeStyle(g.$2.id).$2 : GameColors.textMuted,
+                    size: 40,
+                  ),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(
@@ -112,9 +111,9 @@ class StreakScreen extends ConsumerWidget {
                             ),
                             Text(
                               unlocked
-                                  ? _tr(context, 'Tamam!', 'Done!')
+                                  ? _tr(context, 'Tamam', 'Done')
                                   : '${math.min(streak.currentStreak, g.$1)} / ${g.$1}',
-                              style: GameText.title(13,
+                              style: GameText.number(13,
                                   color: unlocked
                                       ? GameColors.mint
                                       : GameColors.textSoft),
@@ -124,7 +123,7 @@ class StreakScreen extends ConsumerWidget {
                         const SizedBox(height: 6),
                         GameProgressBar(
                           value: unlocked ? 1 : progress,
-                          height: 12,
+                          height: 4,
                           color: unlocked ? GameColors.mint : GameColors.orange,
                         ),
                       ],
@@ -166,44 +165,49 @@ class _StreakHeroState extends State<_StreakHero>
   Widget build(BuildContext context) {
     final streak = widget.streak;
     final hot = streak.currentStreak > 0;
+    final color = hot ? GameColors.orange : GameColors.sky;
     return GamePanel(
       padding: const EdgeInsets.all(18),
-      gradient: LinearGradient(
-        begin: Alignment.topLeft,
-        end: Alignment.bottomRight,
-        colors: hot
-            ? const [Color(0xFFFFB020), Color(0xFFFF4D5E)]
-            : [GameColors.panelLight, GameColors.panel],
-      ),
+      radius: 24,
+      glow: hot ? color : null,
+      borderColor: color.withValues(alpha: 0.3),
       child: Column(
         children: [
           Row(
             children: [
               AnimatedBuilder(
                 animation: _flame,
-                builder: (context, child) => Transform.scale(
-                  scale: hot ? 1 + _flame.value * 0.12 : 1,
+                builder: (context, child) => Container(
+                  width: 72,
+                  height: 72,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: color.withValues(alpha: 0.1),
+                    border: Border.all(color: color.withValues(alpha: 0.5)),
+                    boxShadow: [
+                      BoxShadow(
+                        color: color.withValues(alpha: hot ? 0.2 + _flame.value * 0.25 : 0.1),
+                        blurRadius: 26,
+                      ),
+                    ],
+                  ),
                   child: child,
                 ),
-                child: Text(hot ? '🔥' : '🧊',
-                    style: const TextStyle(fontSize: 64)),
+                child: Icon(
+                  hot ? Icons.local_fire_department_rounded : Icons.ac_unit_rounded,
+                  color: color,
+                  size: 36,
+                ),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 16),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    OutlinedTitle(
-                      '${streak.currentStreak}',
-                      size: 60,
-                      textAlign: TextAlign.left,
-                    ),
-                    Transform.translate(
-                      offset: const Offset(0, -8),
-                      child: Text(
-                        _tr(context, 'günlük seri', 'day streak'),
-                        style: GameText.title(18),
-                      ),
+                    Text('${streak.currentStreak}', style: GameText.display(48)),
+                    Text(
+                      _tr(context, 'günlük seri', 'day streak'),
+                      style: GameText.body(14),
                     ),
                   ],
                 ),
@@ -211,28 +215,37 @@ class _StreakHeroState extends State<_StreakHero>
               Column(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  Text(_tr(context, 'En iyi', 'Best'),
-                      style: GameText.label(13,
-                          color: Colors.white.withValues(alpha: 0.8))),
-                  Text('${streak.bestStreak}', style: GameText.display(30)),
+                  Text(_tr(context, 'EN İYİ', 'BEST'), style: GameText.caps(10)),
+                  const SizedBox(height: 4),
+                  Text('${streak.bestStreak}', style: GameText.number(26)),
                 ],
               ),
             ],
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 16),
           if (streak.hasCompletedToday)
             Container(
               width: double.infinity,
-              padding: const EdgeInsets.symmetric(vertical: 10),
+              padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 14),
               decoration: BoxDecoration(
-                color: Colors.black.withValues(alpha: 0.2),
-                borderRadius: BorderRadius.circular(16),
+                color: GameColors.mint.withValues(alpha: 0.08),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: GameColors.mint.withValues(alpha: 0.35)),
               ),
-              child: Text(
-                _tr(context, '✅ Bugünün bulmacası tamam! Yarın görüşürüz.',
-                    '✅ Today\'s puzzle is done! See you tomorrow.'),
-                textAlign: TextAlign.center,
-                style: GameText.label(14),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  const Icon(Icons.check_circle_outline_rounded,
+                      color: GameColors.mint, size: 18),
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Text(
+                      _tr(context, 'Bugünün bulmacası tamam. Yarın görüşürüz.',
+                          'Today\'s puzzle is done. See you tomorrow.'),
+                      style: GameText.label(13.5),
+                    ),
+                  ),
+                ],
               ),
             )
           else
@@ -241,11 +254,13 @@ class _StreakHeroState extends State<_StreakHero>
                 context,
                 MaterialPageRoute(builder: (_) => const DailyScreen()),
               ),
-              height: 54,
+              color: GameColors.orange,
+              glow: true,
+              width: double.infinity,
+              height: 52,
               child: Text(
-                _tr(context, 'Seriyi sürdür: Günlük Bulmaca',
-                    'Keep it going: Daily Puzzle'),
-                style: GameText.title(17, color: GameColors.ink),
+                _tr(context, 'Seriyi sürdür: günün bulmacası',
+                    'Keep it going: puzzle of the day'),
               ),
             ),
         ],
@@ -280,8 +295,7 @@ class _CalendarView extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(_tr(context, 'SON 4 HAFTA', 'LAST 4 WEEKS'),
-              style: GameText.title(15, color: GameColors.textSoft)),
+          Text(_tr(context, 'SON 4 HAFTA', 'LAST 4 WEEKS'), style: GameText.caps(11)),
           const SizedBox(height: 10),
           Row(
             children: [
@@ -311,33 +325,26 @@ class _CalendarView extends StatelessWidget {
               return Container(
                 decoration: BoxDecoration(
                   color: completed
-                      ? GameColors.orange
+                      ? GameColors.orange.withValues(alpha: 0.16)
                       : future
                           ? Colors.transparent
-                          : Colors.black.withValues(alpha: 0.25),
+                          : Colors.white.withValues(alpha: 0.035),
                   borderRadius: BorderRadius.circular(10),
                   border: isToday
-                      ? Border.all(color: GameColors.yellow, width: 2.5)
-                      : future
-                          ? Border.all(color: Colors.white10)
-                          : null,
-                  boxShadow: completed
-                      ? [
-                          BoxShadow(
-                              color: GameColors.edgeOf(GameColors.orange),
-                              offset: const Offset(0, 3)),
-                        ]
-                      : null,
+                      ? Border.all(color: GameColors.orange, width: 1.6)
+                      : completed
+                          ? Border.all(color: GameColors.orange.withValues(alpha: 0.5))
+                          : Border.all(color: Colors.white.withValues(alpha: future ? 0.04 : 0.06)),
                 ),
                 child: Center(
                   child: completed
-                      ? const Text('🔥', style: TextStyle(fontSize: 16))
+                      ? const Icon(Icons.local_fire_department_rounded,
+                          color: GameColors.orange, size: 17)
                       : Text(
                           '${day.day}',
-                          style: GameText.label(12,
-                              color: future
-                                  ? Colors.white24
-                                  : GameColors.textSoft),
+                          style: GameText.number(12,
+                              color: future ? GameColors.textMuted : GameColors.textSoft,
+                              weight: FontWeight.w600),
                         ),
                 ),
               );
@@ -383,54 +390,46 @@ class _BadgeGrid extends StatelessWidget {
           if (b.id == template.id) info = b;
         }
         final unlocked = info != null;
+        final (icon, color) = badgeStyle(template.id);
         return Container(
           padding: const EdgeInsets.all(10),
           decoration: BoxDecoration(
-            gradient: unlocked
-                ? const LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [Color(0xFFFFE27A), GameColors.gold],
-                  )
-                : null,
-            color: unlocked ? null : Colors.black.withValues(alpha: 0.25),
+            color: unlocked
+                ? color.withValues(alpha: 0.08)
+                : Colors.white.withValues(alpha: 0.03),
             borderRadius: BorderRadius.circular(18),
             border: Border.all(
-              color: unlocked ? Colors.white : Colors.white12,
-              width: unlocked ? 2 : 1,
+              color: unlocked
+                  ? color.withValues(alpha: 0.55)
+                  : Colors.white.withValues(alpha: 0.07),
             ),
             boxShadow: unlocked
-                ? [
-                    BoxShadow(
-                        color: GameColors.edgeOf(GameColors.gold),
-                        offset: const Offset(0, 4)),
-                  ]
+                ? [BoxShadow(color: color.withValues(alpha: 0.2), blurRadius: 18)]
                 : null,
           ),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Opacity(
-                opacity: unlocked ? 1 : 0.25,
-                child: Text(template.emoji,
-                    style: const TextStyle(fontSize: 30)),
+              GameIconTile(
+                icon: icon,
+                color: unlocked ? color : GameColors.textMuted,
+                size: 40,
               ),
-              const SizedBox(height: 4),
+              const SizedBox(height: 8),
               Text(
                 _badgeTitle(context, template),
                 textAlign: TextAlign.center,
                 maxLines: 2,
-                style: GameText.label(12,
-                    color: unlocked ? GameColors.ink : GameColors.textMuted),
+                style: GameText.label(11.5,
+                    color: unlocked ? GameColors.text : GameColors.textMuted),
               ),
-              const SizedBox(height: 2),
+              const SizedBox(height: 3),
               if (unlocked)
                 Text(_shortDate(context, info.unlockedAt),
-                    style: GameText.label(10.5,
-                        color: GameColors.ink.withValues(alpha: 0.7)))
+                    style: GameText.body(10.5, color: GameColors.textMuted))
               else
-                const Icon(Icons.lock_rounded,
-                    size: 14, color: GameColors.textMuted),
+                const Icon(Icons.lock_outline_rounded,
+                    size: 13, color: GameColors.textMuted),
             ],
           ),
         );

@@ -230,21 +230,21 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      const OutlinedTitle('WRAP', size: 58),
-                      Transform.translate(
-                        offset: const Offset(0, -18),
-                        child: const OutlinedTitle(
-                          'MAZE',
-                          size: 58,
-                          colors: [Color(0xFFFFD6EC), GameColors.pink],
-                        ),
+                      const SizedBox(height: 12),
+                      const Center(child: LogoMark(size: 76)),
+                      const SizedBox(height: 18),
+                      Text(
+                        'WRAP MAZE',
+                        textAlign: TextAlign.center,
+                        style: GameText.display(28).copyWith(letterSpacing: 7),
                       ),
+                      const SizedBox(height: 8),
                       Text(
                         l10n.t('sign_in_pitch'),
                         textAlign: TextAlign.center,
-                        style: GameText.label(15, color: GameColors.textSoft),
+                        style: GameText.body(14.5),
                       ),
-                      const SizedBox(height: 18),
+                      const SizedBox(height: 24),
                       GamePanel(
                         padding: const EdgeInsets.all(16),
                         child: Column(
@@ -264,12 +264,12 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                                                   _isRegister = register;
                                                   _error = null;
                                                 }),
-                                        color: _isRegister == register
-                                            ? GameColors.yellow
-                                            : GameColors.panelLight,
-                                        height: 46,
-                                        depth: 4,
-                                        radius: 16,
+                                        color: GameColors.accent,
+                                        variant: _isRegister == register
+                                            ? GameButtonVariant.glass
+                                            : GameButtonVariant.ghost,
+                                        height: 44,
+                                        radius: 14,
                                         padding: const EdgeInsets.symmetric(
                                             horizontal: 6),
                                         child: FittedBox(
@@ -278,10 +278,10 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                                             register
                                                 ? l10n.t('register')
                                                 : l10n.t('sign_in'),
-                                            style: GameText.title(15,
+                                            style: GameText.label(14.5,
                                                 color: _isRegister == register
-                                                    ? GameColors.ink
-                                                    : Colors.white),
+                                                    ? GameColors.text
+                                                    : GameColors.textSoft),
                                           ),
                                         ),
                                       ),
@@ -365,7 +365,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                             const SizedBox(height: 14),
                             GameButton(
                               onPressed: _loading ? null : _submit,
-                              height: 58,
+                              height: 54,
                               glow: true,
                               child: _loading
                                   ? const SizedBox.square(
@@ -375,11 +375,10 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                                           color: GameColors.ink),
                                     )
                                   : Text(
-                                      (_isRegister
-                                              ? l10n.t('register')
-                                              : l10n.t('sign_in'))
-                                          .toUpperCase(),
-                                      style: GameText.display(22,
+                                      _isRegister
+                                          ? l10n.t('register')
+                                          : l10n.t('sign_in'),
+                                      style: GameText.label(17,
                                           color: GameColors.ink),
                                     ),
                             ),
@@ -402,7 +401,8 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                             child: GameButton(
                               onPressed: _loading ? null : _guest,
                               color: GameColors.sky,
-                              height: 54,
+                              variant: GameButtonVariant.ghost,
+                              height: 50,
                               padding:
                                   const EdgeInsets.symmetric(horizontal: 8),
                               child: FittedBox(
@@ -411,10 +411,10 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
                                     const Icon(Icons.person_outline_rounded,
-                                        color: Colors.white),
-                                    const SizedBox(width: 6),
+                                        size: 20),
+                                    const SizedBox(width: 8),
                                     Text(l10n.t('guest'),
-                                        style: GameText.title(15)),
+                                        style: GameText.label(14.5)),
                                   ],
                                 ),
                               ),
@@ -425,7 +425,8 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                             child: GameButton(
                               onPressed: _loading ? null : _offline,
                               color: GameColors.mint,
-                              height: 54,
+                              variant: GameButtonVariant.ghost,
+                              height: 50,
                               padding:
                                   const EdgeInsets.symmetric(horizontal: 8),
                               child: FittedBox(
@@ -433,12 +434,10 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                                 child: Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    const Icon(Icons.wifi_off_rounded,
-                                        color: GameColors.ink),
-                                    const SizedBox(width: 6),
+                                    const Icon(Icons.wifi_off_rounded, size: 20),
+                                    const SizedBox(width: 8),
                                     Text(l10n.t('offline_play'),
-                                        style: GameText.title(15,
-                                            color: GameColors.ink)),
+                                        style: GameText.label(14.5)),
                                   ],
                                 ),
                               ),

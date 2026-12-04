@@ -95,24 +95,22 @@ class _LobbyState extends ConsumerState<MultiplayerLobbyScreen> {
             children: [
               GamePanel(
                 padding: const EdgeInsets.all(18),
-                gradient: const LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: [Color(0xFFFF6A5E), Color(0xFFB83DFF)],
-                ),
+                glow: GameColors.red,
+                borderColor: GameColors.red.withValues(alpha: 0.3),
                 child: Column(
                   children: [
-                    const Text('⚔️', style: TextStyle(fontSize: 54)),
-                    const SizedBox(height: 4),
-                    OutlinedTitle(
-                        _tr(context, 'Arkadaşınla yarış!', 'Race a friend!'),
-                        size: 30),
-                    const SizedBox(height: 4),
+                    const _GlowIcon(icon: Icons.bolt_rounded, color: GameColors.red),
+                    const SizedBox(height: 14),
                     Text(
-                      _tr(context, 'Aynı labirent, 2–4 oyuncu. İlk bitiren kazanır!',
-                          'Same maze, 2–4 players. First to finish wins!'),
+                        _tr(context, 'Arkadaşınla yarış', 'Race a friend'),
+                        textAlign: TextAlign.center,
+                        style: GameText.display(26)),
+                    const SizedBox(height: 6),
+                    Text(
+                      _tr(context, 'Aynı labirent, 2–4 oyuncu. İlk bitiren kazanır.',
+                          'Same maze, 2–4 players. First to finish wins.'),
                       textAlign: TextAlign.center,
-                      style: GameText.label(14),
+                      style: GameText.body(14),
                     ),
                   ],
                 ),
@@ -122,7 +120,8 @@ class _LobbyState extends ConsumerState<MultiplayerLobbyScreen> {
                 GamePanel(
                   child: Column(
                     children: [
-                      const Text('📡', style: TextStyle(fontSize: 44)),
+                      const _GlowIcon(
+                          icon: Icons.wifi_off_rounded, color: GameColors.textSoft),
                       const SizedBox(height: 8),
                       Text(
                         _tr(
@@ -229,19 +228,25 @@ class _LobbyState extends ConsumerState<MultiplayerLobbyScreen> {
                           'Everyone gets the same maze.')),
                       ('3', _tr(context, 'Rakiplerinin ilerlemesini canlı izle.',
                           'Watch your rivals\' progress live.')),
-                      ('4', _tr(context, 'Tüm kareleri boyayıp ilk bitiren kazanır!',
-                          'Paint every tile — first to finish wins!')),
+                      ('4', _tr(context, 'Tüm kareleri dolduran ilk oyuncu kazanır.',
+                          'The first to fill every tile wins.')),
                     ])
                       Padding(
                         padding: const EdgeInsets.only(bottom: 8),
                         child: Row(
                           children: [
-                            CircleAvatar(
-                              radius: 13,
-                              backgroundColor: GameColors.yellow,
+                            Container(
+                              width: 26,
+                              height: 26,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: GameColors.red.withValues(alpha: 0.12),
+                                border: Border.all(
+                                    color: GameColors.red.withValues(alpha: 0.55)),
+                              ),
+                              alignment: Alignment.center,
                               child: Text(step.$1,
-                                  style: GameText.title(13,
-                                      color: GameColors.ink)),
+                                  style: GameText.number(12.5)),
                             ),
                             const SizedBox(width: 10),
                             Expanded(
@@ -363,13 +368,13 @@ class _RoomState extends ConsumerState<MultiplayerRoomScreen> {
     return roomAsync.when(
       loading: () => const GameLoadingScreen(),
       error: (e, _) => _RoomMessage(
-        emoji: '🛰️',
+        icon: Icons.cloud_off_rounded,
         text: _tr(context, 'Odaya bağlanılamadı.', 'Could not connect to the room.'),
       ),
       data: (room) {
         if (room == null) {
           return _RoomMessage(
-            emoji: '🚪',
+            icon: Icons.meeting_room_outlined,
             text: _tr(context, 'Oda kapandı ya da bulunamadı.',
                 'The room was closed or not found.'),
           );
@@ -386,9 +391,9 @@ class _RoomState extends ConsumerState<MultiplayerRoomScreen> {
 }
 
 class _RoomMessage extends StatelessWidget {
-  final String emoji;
+  final IconData icon;
   final String text;
-  const _RoomMessage({required this.emoji, required this.text});
+  const _RoomMessage({required this.icon, required this.text});
 
   @override
   Widget build(BuildContext context) {
@@ -402,16 +407,16 @@ class _RoomMessage extends StatelessWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(emoji, style: const TextStyle(fontSize: 52)),
-                const SizedBox(height: 10),
+                _GlowIcon(icon: icon, color: GameColors.textSoft),
+                const SizedBox(height: 14),
                 Text(text,
-                    textAlign: TextAlign.center, style: GameText.title(17)),
-                const SizedBox(height: 16),
+                    textAlign: TextAlign.center, style: GameText.title(16)),
+                const SizedBox(height: 18),
                 GameButton(
                   onPressed: () => Navigator.pop(context),
-                  height: 52,
-                  child: Text(_tr(context, 'Geri dön', 'Go back'),
-                      style: GameText.title(17, color: GameColors.ink)),
+                  variant: GameButtonVariant.ghost,
+                  height: 50,
+                  child: Text(_tr(context, 'Geri dön', 'Go back')),
                 ),
               ],
             ),
@@ -503,15 +508,13 @@ class _WaitingRoom extends ConsumerWidget {
                       padding: const EdgeInsets.symmetric(
                           horizontal: 12, vertical: 10),
                       radius: 18,
-                      color: Colors.black.withValues(alpha: 0.22),
+                      color: Colors.white.withValues(alpha: 0.035),
                       child: Row(
                         children: [
-                          CircleAvatar(
-                            radius: 18,
-                            backgroundColor:
-                                _playerColors[i % _playerColors.length],
-                            child: Text(_initial(players[i].displayName),
-                                style: GameText.title(16)),
+                          _PlayerDot(
+                            color: _playerColors[i % _playerColors.length],
+                            letter: _initial(players[i].displayName),
+                            size: 36,
                           ),
                           const SizedBox(width: 12),
                           Expanded(
@@ -521,7 +524,8 @@ class _WaitingRoom extends ConsumerWidget {
                                 style: GameText.label(16)),
                           ),
                           if (players[i].uid == room.hostId)
-                            const Text('👑', style: TextStyle(fontSize: 20)),
+                            const Icon(Icons.workspace_premium_rounded,
+                                color: GameColors.gold, size: 20),
                           if (players[i].status == PlayerStatus.disconnected)
                             const Icon(Icons.wifi_off_rounded,
                                 color: GameColors.textMuted),
@@ -560,8 +564,15 @@ class _WaitingRoom extends ConsumerWidget {
                           color: GameColors.green,
                           height: 66,
                           glow: true,
-                          child: Text(_tr(context, '🚀 BAŞLAT', '🚀 START'),
-                              style: GameText.display(26)),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              const Icon(Icons.rocket_launch_rounded, size: 22),
+                              const SizedBox(width: 10),
+                              Text(_tr(context, 'Başlat', 'Start'),
+                                  style: GameText.label(18)),
+                            ],
+                          ),
                         )
                       : _WaitingHint(
                           text: _tr(context, 'Arkadaşının katılmasını bekle…',
@@ -972,11 +983,7 @@ class _RaceLane extends StatelessWidget {
         opacity: left ? 0.45 : 1,
         child: Row(
           children: [
-            CircleAvatar(
-              radius: 14,
-              backgroundColor: color,
-              child: Text(_initial(name), style: GameText.title(12)),
-            ),
+            _PlayerDot(color: color, letter: _initial(name), size: 28),
             const SizedBox(width: 8),
             SizedBox(
               width: 74,
@@ -997,9 +1004,11 @@ class _RaceLane extends StatelessWidget {
             SizedBox(
               width: 42,
               child: finished
-                  ? const Text('🏁',
-                      textAlign: TextAlign.right,
-                      style: TextStyle(fontSize: 18))
+                  ? const Align(
+                      alignment: Alignment.centerRight,
+                      child: Icon(Icons.flag_rounded,
+                          color: GameColors.mint, size: 18),
+                    )
                   : Text('${(progress * 100).round()}%',
                       textAlign: TextAlign.right,
                       style: GameText.label(12)),
@@ -1047,16 +1056,19 @@ class _ResultsLayer extends StatelessWidget {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(first ? '🏆' : '🏁',
-                          style: const TextStyle(fontSize: 60)),
-                      OutlinedTitle(
+                      _GlowIcon(
+                        icon: first ? Icons.emoji_events_rounded : Icons.flag_rounded,
+                        color: first ? GameColors.gold : GameColors.mint,
+                      ),
+                      const SizedBox(height: 12),
+                      Text(
                         first
-                            ? _tr(context, 'KAZANDIN!', 'YOU WIN!')
+                            ? _tr(context, 'Kazandın', 'You win')
                             : myPlace > 0
-                                ? _tr(context, '$myPlace. SIRADASIN',
-                                    'YOU PLACED #$myPlace')
-                                : _tr(context, 'BİTTİ', 'FINISHED'),
-                        size: 38,
+                                ? _tr(context, '$myPlace. sıradasın',
+                                    'You placed #$myPlace')
+                                : _tr(context, 'Bitti', 'Finished'),
+                        style: GameText.display(30),
                       ),
                       const SizedBox(height: 12),
                       for (var i = 0; i < ranking.length; i++)
@@ -1067,12 +1079,11 @@ class _ResultsLayer extends StatelessWidget {
                               SizedBox(
                                 width: 30,
                                 child: Text(
-                                  i == 0 && ranking[i].finished
-                                      ? '🥇'
-                                      : i == 1 && ranking[i].finished
-                                          ? '🥈'
-                                          : '${i + 1}.',
-                                  style: GameText.title(16),
+                                  '${i + 1}',
+                                  style: GameText.number(15,
+                                      color: i == 0 && ranking[i].finished
+                                          ? GameColors.gold
+                                          : GameColors.textSoft),
                                 ),
                               ),
                               CircleAvatar(
@@ -1096,15 +1107,14 @@ class _ResultsLayer extends StatelessWidget {
                                           : Colors.white),
                                 ),
                               ),
-                              Text(
-                                ranking[i].finished
-                                    ? '✓'
-                                    : '${(ranking[i].progressPercent(total) * 100).round()}%',
-                                style: GameText.title(15,
-                                    color: ranking[i].finished
-                                        ? GameColors.mint
-                                        : GameColors.textSoft),
-                              ),
+                              ranking[i].finished
+                                  ? const Icon(Icons.check_rounded,
+                                      color: GameColors.mint, size: 18)
+                                  : Text(
+                                      '${(ranking[i].progressPercent(total) * 100).round()}%',
+                                      style: GameText.number(14,
+                                          color: GameColors.textSoft),
+                                    ),
                             ],
                           ),
                         ),
@@ -1129,6 +1139,51 @@ class _ResultsLayer extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Icon inside a softly glowing ring.
+class _GlowIcon extends StatelessWidget {
+  final IconData icon;
+  final Color color;
+  const _GlowIcon({required this.icon, required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 64,
+      height: 64,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: color.withValues(alpha: 0.1),
+        border: Border.all(color: color.withValues(alpha: 0.5)),
+        boxShadow: [BoxShadow(color: color.withValues(alpha: 0.25), blurRadius: 24)],
+      ),
+      child: Icon(icon, color: color, size: 30),
+    );
+  }
+}
+
+/// Player initial inside a ring of the player's colour.
+class _PlayerDot extends StatelessWidget {
+  final Color color;
+  final String letter;
+  final double size;
+  const _PlayerDot({required this.color, required this.letter, required this.size});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: color.withValues(alpha: 0.14),
+        border: Border.all(color: color, width: 1.5),
+      ),
+      alignment: Alignment.center,
+      child: Text(letter, style: GameText.title(size * 0.42)),
     );
   }
 }

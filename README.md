@@ -1,7 +1,7 @@
 # 🌀 Wrap Maze
 
-Tek parmakla oynanan bulmaca oyunu: karakterden çizgini çek, **tüm açık karelerden bir kez geç** ve
-yıldızlı hedefe **en son** ulaş. Android ve iOS için Flutter ile yazıldı.
+Tek parmakla oynanan bulmaca oyunu: ışık küresinden çizgini çek, **tüm açık karelerden bir kez geç** ve
+hedef ışığına **en son** ulaş. Android ve iOS için Flutter ile yazıldı.
 
 ---
 
@@ -9,8 +9,8 @@ yıldızlı hedefe **en son** ulaş. Android ve iOS için Flutter ile yazıldı.
 
 | Bölüm | Neler var |
 |-------|-----------|
-| Kampanya | 100 bölüm, 10 bölge; her 10 bölümde bir boss bölümü. Tahtalar 4×4'ten 10×10'a büyür. |
-| Oynanış | Sürükle, kaydır ya da yön tuşları; geri al, baştan başla, ipucu (jetonla). Elmaslar, anahtar, bomba, tuzak, hayalet ve portallar. |
+| Kampanya | 100 bölüm, 10 bölge (her biri kendi adı ve ışık rengiyle); her bölgenin sonunda bir boss bölümü. Tahtalar 4×4'ten 10×10'a büyür. |
+| Oynanış | Sürükle, kaydır ya da isteğe bağlı yön tuşları; geri al, baştan başla, ipucu (jetonla). Elmaslar, anahtar, bomba, tuzak, gözcü ve portallar. Çizgi uzadıkça yükselen notalar, kopan kareler için kırmızı uyarı. |
 | Ödüller | 3 yıldız, kombo, jeton; günlük görevler ve haftalık yıldız avı. |
 | Günlük bulmaca | Her gün herkes için aynı bulmaca, +40 jeton bonus. |
 | Seri | Son 4 haftanın takvimi, 6 rozet (3/7/14/30 gün, hafta ve ay rekoru). |
@@ -18,7 +18,7 @@ yıldızlı hedefe **en son** ulaş. Android ve iOS için Flutter ile yazıldı.
 | Düello | 2–4 oyuncu, 6 haneli oda kodu, canlı ilerleme çubukları (Firebase Realtime Database). |
 | Editör | 4×4–8×8 tahta, sürükleyerek duvar çizme, anlık "çözülebilir mi?" kontrolü, test oyunu, kaydet/düzenle/sil, Firebase'de yayınla. |
 | Sıralama | Genel, günlük, haftalık, aylık ve sonsuz (Firestore) + internetsiz yerel sıralama. |
-| Mağaza | 6 tema: 2 ücretsiz, 4 tanesi 250 jetonla açılır. |
+| Mağaza | 6 tahta teması: "Bölge Işığı" ve "Okyanus" ücretsiz, diğer 4'ü 250 jetonla açılır. |
 | Hesap | E-posta, misafir ya da tamamen çevrimdışı oyun; Türkçe/İngilizce. |
 
 Reklam, uygulama içi satın alma ve Play Games başarımları bu sürümde **yok**
@@ -38,7 +38,7 @@ lib/
 │   ├── providers/                # Isar, ayarlar, Firebase durumu
 │   ├── services/                 # ilerleme, cüzdan, görevler, seri, sıralama, düello, editör kayıtları…
 │   ├── localization/             # TR/EN metinler
-│   └── ui/                       # Oyun teması ve ortak oyun bileşenleri (buton, panel, yıldız…)
+│   └── ui/                       # Tasarım sistemi: renkler, bölgeler, yazı stilleri, cam paneller, düğmeler
 └── features/
     ├── home/                     # Ana ekran ve bölge haritası
     ├── game/                     # Oyun ekranı, oturum mantığı, tahta, nasıl oynanır
@@ -172,4 +172,10 @@ flutter test
 
 ---
 
-Yazı tipleri: Baloo 2 ve Nunito (SIL Open Font License 1.1, `assets/fonts/OFL-*.txt`).
+## 🎨 Görsel dil
+
+Koyu "uzay" arka planı, cam paneller ve her bölgenin kendi ışık rengi (`lib/core/ui/game_theme.dart` içindeki
+`GameRegion.all`). Tahta `maze_painter.dart` ile çizilir: çizgi parlayan bir enerji ışını, karolar geçildikçe
+içeriden aydınlanır. Ses efektleri `assets/audio/` altında; çizginin notaları `note_00`–`note_11` dosyalarıdır.
+
+Yazı tipi: Sora (SIL Open Font License 1.1, `assets/fonts/OFL-Sora.txt`).
