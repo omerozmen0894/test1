@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -6,7 +7,11 @@ import '../../core/localization/app_localizations.dart';
 import '../../core/providers/firebase_status_provider.dart';
 import '../../core/providers/settings_provider.dart';
 import '../../core/services/auth_service.dart';
+import '../../core/services/progress_service.dart';
 import '../../core/services/streak_service.dart';
+import '../../core/services/wallet_service.dart';
+import '../../core/ui/game_theme.dart';
+import '../../core/ui/game_widgets.dart';
 import '../game/game_provider.dart';
 import '../home/home_screen.dart';
 
@@ -18,15 +23,14 @@ class AuthGate extends ConsumerWidget {
     final firebaseReady = ref.watch(firebaseReadyProvider);
     final offlineMode = ref.watch(offlineModeProvider);
     if (!firebaseReady || offlineMode) {
-      return _UserProgressScope(uid: 'local', child: const HomeScreen());
+      return const _UserProgressScope(uid: 'local', child: HomeScreen());
     }
 
     final authState = ref.watch(authStateProvider);
     return authState.when(
-      loading: () =>
-          const Scaffold(body: Center(child: CircularProgressIndicator())),
+      loading: () => const GameLoadingScreen(),
       error: (error, _) =>
-          _UserProgressScope(uid: 'local', child: const HomeScreen()),
+          const _UserProgressScope(uid: 'local', child: HomeScreen()),
       data: (user) => user == null
           ? const AuthScreen()
           : _UserProgressScope(uid: user.uid, child: const HomeScreen()),
@@ -50,7 +54,9 @@ class _UserProgressScopeState extends ConsumerState<_UserProgressScope> {
   @override
   void initState() {
     super.initState();
-    _syncUserProgress();
+    // Providers must not be touched while the widget is still being
+    // inserted; doing so used to leave debug builds stuck on a spinner.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _syncUserProgress());
   }
 
   @override
@@ -58,88 +64,25 @@ class _UserProgressScopeState extends ConsumerState<_UserProgressScope> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.uid != widget.uid) {
       _ready = false;
-      _syncUserProgress();
+      WidgetsBinding.instance.addPostFrameCallback((_) => _syncUserProgress());
     }
   }
 
-  Future<void> _syncUserProgress() async {
+  void _syncUserProgress() {
+    if (!mounted) return;
     ref.invalidate(completedLevelsProvider);
+    ref.invalidate(levelStarsProvider);
+    ref.invalidate(dailyStatusProvider);
+    ref.invalidate(coinBalanceProvider);
     ref.invalidate(streakDataProvider);
     ref.invalidate(settingsProvider);
-    if (mounted) setState(() => _ready = true);
+    setState(() => _ready = true);
   }
 
   @override
   Widget build(BuildContext context) {
-    if (!_ready) {
-      return const Scaffold(body: Center(child: CircularProgressIndicator()));
-    }
+    if (!_ready) return const GameLoadingScreen();
     return widget.child;
-  }
-}
-
-class FirebaseSetupScreen extends StatelessWidget {
-  const FirebaseSetupScreen({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Scaffold(
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 520),
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Icon(Icons.cloud_off_rounded,
-                      size: 44, color: scheme.primary),
-                  const SizedBox(height: 16),
-                  const Text(
-                    'Firebase bagli degil',
-                    style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    'Giris, gercek cok oyunculu oda ve global siralama icin Firebase proje yapilandirmasi gerekiyor.',
-                    style: TextStyle(color: scheme.onSurface.withOpacity(0.68)),
-                  ),
-                  const SizedBox(height: 18),
-                  const _SetupLine(
-                      'Firebase Console icinde Auth, Firestore ve Realtime Database ac.'),
-                  const _SetupLine('Projede flutterfire configure calistir.'),
-                  const _SetupLine(
-                      'Olusan lib/firebase_options.dart ve platform config dosyalarini ekle.'),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _SetupLine extends StatelessWidget {
-  final String text;
-  const _SetupLine(this.text);
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Icon(Icons.check_circle_rounded, size: 18),
-          const SizedBox(width: 8),
-          Expanded(child: Text(text)),
-        ],
-      ),
-    );
   }
 }
 
@@ -160,6 +103,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
   final _passwordCtrl = TextEditingController();
   var _isRegister = false;
   var _loading = false;
+  var _hidePassword = true;
   String? _error;
 
   @override
@@ -218,184 +162,298 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
 
   Future<void> _sendPasswordReset() async {
     final service = ref.read(authServiceProvider);
+    final tr = context.l10n.isTr;
     await _run(() async {
       await service.sendPasswordResetEmail(_emailCtrl.text);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Sifre sifirlama baglantisi e-postana gonderildi.'),
+        SnackBar(
+          content: Text(tr
+              ? 'Şifre sıfırlama bağlantısı e-postana gönderildi.'
+              : 'A password reset link was sent to your email.'),
         ),
       );
     });
   }
 
+  Future<void> _submit() async {
+    final service = ref.read(authServiceProvider);
+    await _run(() async {
+      if (_isRegister) {
+        await service.createWithEmail(
+          email: _emailCtrl.text,
+          password: _passwordCtrl.text,
+          displayName: _nameCtrl.text,
+        );
+        await _rememberLogin(email: _emailCtrl.text, name: _nameCtrl.text);
+      } else {
+        await service.signInWithEmail(
+          email: _emailCtrl.text,
+          password: _passwordCtrl.text,
+        );
+        await _rememberLogin(email: _emailCtrl.text);
+      }
+      await ref.read(offlineModeProvider.notifier).setOfflineMode(false);
+    });
+  }
+
+  Future<void> _guest() async {
+    final service = ref.read(authServiceProvider);
+    await _run(() async {
+      await service.signInAnonymously(displayName: _nameCtrl.text);
+      await _rememberLogin(name: _nameCtrl.text);
+      await ref.read(offlineModeProvider.notifier).setOfflineMode(false);
+    });
+  }
+
+  Future<void> _offline() async {
+    await _rememberLogin(name: _nameCtrl.text);
+    await ref.read(offlineModeProvider.notifier).setOfflineMode(true);
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final scheme = Theme.of(context).colorScheme;
-    final service = ref.read(authServiceProvider);
-
-    return Scaffold(
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 440),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Icon(Icons.grid_view_rounded,
-                      size: 52, color: scheme.primary),
-                  const SizedBox(height: 16),
-                  const Text(
-                    'Wrap Maze',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 34, fontWeight: FontWeight.w900),
-                  ),
-                  Text(
-                    l10n.t('sign_in_pitch'),
-                    textAlign: TextAlign.center,
-                    style: TextStyle(color: scheme.onSurface.withOpacity(0.62)),
-                  ),
-                  const SizedBox(height: 28),
-                  AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 180),
-                    child: _isRegister
-                        ? Padding(
-                            key: const ValueKey('name-field'),
-                            padding: const EdgeInsets.only(bottom: 12),
-                            child: TextField(
-                              controller: _nameCtrl,
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: gameOverlayStyle,
+      child: Scaffold(
+        backgroundColor: GameColors.bgBottom,
+        body: GameBackground(
+          child: SafeArea(
+            child: Center(
+              child: SingleChildScrollView(
+                keyboardDismissBehavior:
+                    ScrollViewKeyboardDismissBehavior.onDrag,
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 440),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const SizedBox(height: 12),
+                      const Center(child: LogoMark(size: 76)),
+                      const SizedBox(height: 18),
+                      Text(
+                        'WRAP MAZE',
+                        textAlign: TextAlign.center,
+                        style: GameText.display(28).copyWith(letterSpacing: 7),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        l10n.t('sign_in_pitch'),
+                        textAlign: TextAlign.center,
+                        style: GameText.body(14.5),
+                      ),
+                      const SizedBox(height: 24),
+                      GamePanel(
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Row(
+                              children: [
+                                for (final register in const [false, true])
+                                  Expanded(
+                                    child: Padding(
+                                      padding: EdgeInsets.only(
+                                          right: register ? 0 : 8),
+                                      child: GameButton(
+                                        onPressed: _loading
+                                            ? null
+                                            : () => setState(() {
+                                                  _isRegister = register;
+                                                  _error = null;
+                                                }),
+                                        color: GameColors.accent,
+                                        variant: _isRegister == register
+                                            ? GameButtonVariant.glass
+                                            : GameButtonVariant.ghost,
+                                        height: 44,
+                                        radius: 14,
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 6),
+                                        child: FittedBox(
+                                          fit: BoxFit.scaleDown,
+                                          child: Text(
+                                            register
+                                                ? l10n.t('register')
+                                                : l10n.t('sign_in'),
+                                            style: GameText.label(14.5,
+                                                color: _isRegister == register
+                                                    ? GameColors.text
+                                                    : GameColors.textSoft),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                            const SizedBox(height: 14),
+                            AnimatedSize(
+                              duration: const Duration(milliseconds: 180),
+                              child: _isRegister
+                                  ? Padding(
+                                      padding:
+                                          const EdgeInsets.only(bottom: 12),
+                                      child: TextField(
+                                        controller: _nameCtrl,
+                                        textInputAction: TextInputAction.next,
+                                        maxLength: 24,
+                                        decoration: InputDecoration(
+                                          labelText: l10n.t('player_name'),
+                                          counterText: '',
+                                          prefixIcon:
+                                              const Icon(Icons.person_rounded),
+                                        ),
+                                      ),
+                                    )
+                                  : const SizedBox(width: double.infinity),
+                            ),
+                            TextField(
+                              controller: _emailCtrl,
+                              keyboardType: TextInputType.emailAddress,
+                              textInputAction: TextInputAction.next,
+                              autocorrect: false,
                               decoration: InputDecoration(
-                                labelText: l10n.t('player_name'),
-                                prefixIcon: const Icon(Icons.person_rounded),
-                                border: const OutlineInputBorder(),
+                                labelText: l10n.t('email'),
+                                prefixIcon: const Icon(Icons.mail_rounded),
                               ),
                             ),
-                          )
-                        : const SizedBox.shrink(key: ValueKey('no-name-field')),
-                  ),
-                  TextField(
-                    controller: _emailCtrl,
-                    keyboardType: TextInputType.emailAddress,
-                    decoration: InputDecoration(
-                      labelText: l10n.t('email'),
-                      prefixIcon: const Icon(Icons.mail_rounded),
-                      border: const OutlineInputBorder(),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: _passwordCtrl,
-                    obscureText: true,
-                    decoration: InputDecoration(
-                      labelText: l10n.t('password'),
-                      prefixIcon: const Icon(Icons.lock_rounded),
-                      border: const OutlineInputBorder(),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  if (_error != null)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 12),
-                      child:
-                          Text(_error!, style: TextStyle(color: scheme.error)),
-                    ),
-                  FilledButton(
-                    onPressed: _loading
-                        ? null
-                        : () => _run(() async {
-                              if (_isRegister) {
-                                await service.createWithEmail(
-                                  email: _emailCtrl.text,
-                                  password: _passwordCtrl.text,
-                                  displayName: _nameCtrl.text,
-                                );
-                                await _rememberLogin(
-                                  email: _emailCtrl.text,
-                                  name: _nameCtrl.text,
-                                );
-                                await ref
-                                    .read(offlineModeProvider.notifier)
-                                    .setOfflineMode(false);
-                              } else {
-                                await service.signInWithEmail(
-                                  email: _emailCtrl.text,
-                                  password: _passwordCtrl.text,
-                                );
-                                await _rememberLogin(email: _emailCtrl.text);
-                                await ref
-                                    .read(offlineModeProvider.notifier)
-                                    .setOfflineMode(false);
-                              }
-                            }),
-                    child: _loading
-                        ? const SizedBox(
-                            width: 18,
-                            height: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : Text(_isRegister
-                            ? l10n.t('register')
-                            : l10n.t('sign_in')),
-                  ),
-                  if (!_isRegister)
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: TextButton(
-                        onPressed: _loading ? null : _sendPasswordReset,
-                        child: Text(l10n.t('forgot_password')),
+                            const SizedBox(height: 12),
+                            TextField(
+                              controller: _passwordCtrl,
+                              obscureText: _hidePassword,
+                              textInputAction: TextInputAction.done,
+                              onSubmitted: (_) => _loading ? null : _submit(),
+                              decoration: InputDecoration(
+                                labelText: l10n.t('password'),
+                                prefixIcon: const Icon(Icons.lock_rounded),
+                                suffixIcon: IconButton(
+                                  icon: Icon(_hidePassword
+                                      ? Icons.visibility_rounded
+                                      : Icons.visibility_off_rounded),
+                                  onPressed: () => setState(
+                                      () => _hidePassword = !_hidePassword),
+                                ),
+                              ),
+                            ),
+                            if (_error != null) ...[
+                              const SizedBox(height: 12),
+                              Container(
+                                padding: const EdgeInsets.all(10),
+                                decoration: BoxDecoration(
+                                  color: GameColors.red.withValues(alpha: 0.18),
+                                  borderRadius: BorderRadius.circular(14),
+                                  border: Border.all(
+                                      color: GameColors.red
+                                          .withValues(alpha: 0.6)),
+                                ),
+                                child: Row(
+                                  children: [
+                                    const Icon(Icons.error_rounded,
+                                        color: GameColors.red),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(_error!,
+                                          style: GameText.label(13.5)),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                            const SizedBox(height: 14),
+                            GameButton(
+                              onPressed: _loading ? null : _submit,
+                              height: 54,
+                              glow: true,
+                              child: _loading
+                                  ? const SizedBox.square(
+                                      dimension: 24,
+                                      child: CircularProgressIndicator(
+                                          strokeWidth: 3,
+                                          color: GameColors.ink),
+                                    )
+                                  : Text(
+                                      _isRegister
+                                          ? l10n.t('register')
+                                          : l10n.t('sign_in'),
+                                      style: GameText.label(17,
+                                          color: GameColors.ink),
+                                    ),
+                            ),
+                            if (!_isRegister)
+                              Align(
+                                alignment: Alignment.centerRight,
+                                child: TextButton(
+                                  onPressed:
+                                      _loading ? null : _sendPasswordReset,
+                                  child: Text(l10n.t('forgot_password')),
+                                ),
+                              ),
+                          ],
+                        ),
                       ),
-                    ),
-                  TextButton(
-                    onPressed: _loading
-                        ? null
-                        : () => setState(() => _isRegister = !_isRegister),
-                    child: Text(_isRegister
-                        ? l10n.t('have_account')
-                        : l10n.t('new_account')),
-                  ),
-                  const Divider(height: 28),
-                  OutlinedButton.icon(
-                    onPressed: _loading
-                        ? null
-                        : () => _run(() async {
-                              await service.signInAnonymously(
-                                  displayName: _nameCtrl.text);
-                              await _rememberLogin(name: _nameCtrl.text);
-                              await ref
-                                  .read(offlineModeProvider.notifier)
-                                  .setOfflineMode(false);
-                            }),
-                    icon: const Icon(Icons.person_outline_rounded),
-                    label: Text(l10n.t('guest')),
-                  ),
-                  const SizedBox(height: 10),
-                  FilledButton.tonalIcon(
-                    onPressed: _loading
-                        ? null
-                        : () async {
-                            await _rememberLogin(name: _nameCtrl.text);
-                            await ref
-                                .read(offlineModeProvider.notifier)
-                                .setOfflineMode(true);
-                          },
-                    icon: const Icon(Icons.wifi_off_rounded),
-                    label: Text(l10n.t('offline_play')),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.only(top: 8),
-                    child: Text(
-                      l10n.t('offline_note'),
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        color: scheme.onSurface.withOpacity(0.56),
-                        fontSize: 12,
+                      const SizedBox(height: 16),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: GameButton(
+                              onPressed: _loading ? null : _guest,
+                              color: GameColors.sky,
+                              variant: GameButtonVariant.ghost,
+                              height: 50,
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 8),
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const Icon(Icons.person_outline_rounded,
+                                        size: 20),
+                                    const SizedBox(width: 8),
+                                    Text(l10n.t('guest'),
+                                        style: GameText.label(14.5)),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: GameButton(
+                              onPressed: _loading ? null : _offline,
+                              color: GameColors.mint,
+                              variant: GameButtonVariant.ghost,
+                              height: 50,
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 8),
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const Icon(Icons.wifi_off_rounded, size: 20),
+                                    const SizedBox(width: 8),
+                                    Text(l10n.t('offline_play'),
+                                        style: GameText.label(14.5)),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
-                    ),
+                      const SizedBox(height: 8),
+                      Text(
+                        l10n.t('offline_note'),
+                        textAlign: TextAlign.center,
+                        style: GameText.body(12.5, color: GameColors.textMuted),
+                      ),
+                    ],
                   ),
-                ],
+                ),
               ),
             ),
           ),
@@ -406,24 +464,41 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
 
   String _friendlyError(Object error) {
     final text = error.toString();
+    final tr = context.l10n.isTr;
+    String pick(String t, String e) => tr ? t : e;
     if (text.contains('email-already-in-use')) {
-      return 'Bu e-posta zaten kayitli.';
+      return pick('Bu e-posta zaten kayıtlı.', 'This email is already registered.');
     }
-    if (text.contains('invalid-email')) return 'E-posta adresi gecersiz.';
-    if (text.contains('weak-password')) return 'Sifre en az 6 karakter olmali.';
-    if (text.contains('missing-email')) return 'E-posta zorunlu.';
-    if (text.contains('user-not-found')) return 'Bu e-posta ile hesap yok.';
+    if (text.contains('invalid-email')) {
+      return pick('E-posta adresi geçersiz.', 'Invalid email address.');
+    }
+    if (text.contains('weak-password')) {
+      return pick('Şifre en az 6 karakter olmalı.',
+          'The password must be at least 6 characters.');
+    }
+    if (text.contains('missing-email')) {
+      return pick('E-posta zorunlu.', 'Email is required.');
+    }
+    if (text.contains('user-not-found')) {
+      return pick('Bu e-posta ile hesap yok.', 'No account with this email.');
+    }
     if (text.contains('too-many-requests')) {
-      return 'Cok fazla deneme yapildi. Biraz sonra tekrar dene.';
+      return pick('Çok fazla deneme yapıldı. Biraz sonra tekrar dene.',
+          'Too many attempts. Try again later.');
     }
     if (text.contains('missing-login-fields') ||
         text.contains('missing-register-fields')) {
-      return 'E-posta ve sifre zorunlu.';
+      return pick('E-posta ve şifre zorunlu.', 'Email and password are required.');
     }
     if (text.contains('wrong-password') ||
         text.contains('invalid-credential')) {
-      return 'E-posta veya sifre hatali.';
+      return pick('E-posta veya şifre hatalı.', 'Wrong email or password.');
     }
-    return text;
+    if (text.contains('network')) {
+      return pick('İnternet bağlantını kontrol et.',
+          'Check your internet connection.');
+    }
+    return pick('Bir sorun oluştu. Tekrar dene.',
+        'Something went wrong. Please try again.');
   }
 }

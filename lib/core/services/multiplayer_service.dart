@@ -16,8 +16,8 @@ final activeRoomProvider = StreamProvider.family<MultiplayerRoom?, String>(
 );
 
 class MultiplayerService {
-  final _db = FirebaseDatabase.instance;
-  final _auth = FirebaseAuth.instance;
+  FirebaseDatabase get _db => FirebaseDatabase.instance;
+  FirebaseAuth get _auth => FirebaseAuth.instance;
 
   String get _uid {
     final uid = _auth.currentUser?.uid;
@@ -90,7 +90,9 @@ class MultiplayerService {
   // ─── Oyunu başlat (sadece host) ──────────────────────────────────────────
 
   Future<void> startGame(String code) async {
-    final seedLevel = DateTime.now().millisecondsSinceEpoch % 1000;
+    // Levels 9-30 give 6x6 to 8x8 boards: big enough to race, small enough
+    // to finish in a minute or two on a phone.
+    final seedLevel = 9 + DateTime.now().millisecondsSinceEpoch % 22;
     final maze = MazeGenerator.generate(seedLevel);
     final ref = _roomRef(code);
 
@@ -130,7 +132,10 @@ class MultiplayerService {
     // Tüm oyuncular bitirdiyse odayı kapat
     final snap = await _roomRef(code).child('players').get();
     final players = Map<dynamic, dynamic>.from(snap.value as Map);
-    final allFinished = players.values.every((p) => p['finished'] == true);
+    // Players who left the room do not hold the race open.
+    final allFinished = players.values.every((p) =>
+        p['finished'] == true ||
+        p['status'] == PlayerStatus.disconnected.name);
     if (allFinished) {
       await _roomRef(code).update({'status': RoomStatus.finished.name});
     }

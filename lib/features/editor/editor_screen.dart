@@ -1,582 +1,1112 @@
 // lib/features/editor/editor_screen.dart
-import 'dart:convert';
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:isar_community/isar.dart';
-import '../../core/database/progress_model.dart';
+
+import '../../core/localization/app_localizations.dart';
 import '../../core/maze_generator.dart';
 import '../../core/models/maze_model.dart';
-import '../../core/providers/isar_provider.dart';
+import '../../core/models/theme_model.dart';
+import '../../core/providers/firebase_status_provider.dart';
+import '../../core/providers/settings_provider.dart';
+import '../../core/services/auth_service.dart';
+import '../../core/services/custom_maze_service.dart';
+import '../../core/services/sound_service.dart';
+import '../../core/ui/game_theme.dart';
+import '../../core/ui/game_widgets.dart';
+import '../game/game_screen.dart';
+import '../game/maze_painter.dart';
 
 enum EditorTool { wall, start, end, eraser }
 
+enum EditorCheck {
+  checking,
+  solvable,
+  noRoute,
+  unreachable,
+  parity,
+  deadEnd,
+  tooSmall,
+  unknown,
+}
+
 final _editorProvider = ChangeNotifierProvider<EditorNotifier>((ref) {
-  return EditorNotifier(ref.read(isarProvider));
+  return EditorNotifier();
 });
 
+SolveOutcome _analyzeInBackground(MazeConfig maze) =>
+    MazeSolver.analyze(maze, budget: const Duration(seconds: 3));
+
+/// Board being edited plus its live "can this be solved?" check.
 class EditorNotifier extends ChangeNotifier {
-  final Isar? _isar;
   int size = 5;
-  Cell? start;
-  Cell? end;
+  late Cell start;
+  late Cell end;
   final Set<Cell> walls = {};
   EditorTool tool = EditorTool.wall;
+  String? title;
+  String? savedId;
   bool isPublishing = false;
-  String title = 'Benim Labirentim';
+  bool showSolution = false;
 
-  EditorNotifier(this._isar);
+  EditorCheck check = EditorCheck.checking;
+  List<Cell>? solution;
 
-  void setSize(int s) {
-    size = s;
-    start = null;
-    end = null;
-    walls.clear();
-    notifyListeners();
+  Timer? _debounce;
+  int _token = 0;
+  bool _disposed = false;
+
+  // Drag painting state: one stroke either adds or removes walls.
+  Cell? _lastStrokeCell;
+  bool? _strokeAdds;
+
+  EditorNotifier() {
+    _resetEnds();
+    _scheduleCheck(immediate: true);
   }
 
-  void tapCell(Cell cell) {
-    switch (tool) {
-      case EditorTool.wall:
-        if (cell == start || cell == end) return;
-        if (walls.contains(cell)) {
-          walls.remove(cell);
-        } else {
-          walls.add(cell);
-        }
-      case EditorTool.start:
-        walls.remove(cell);
-        start = cell;
-      case EditorTool.end:
-        walls.remove(cell);
-        end = cell;
-      case EditorTool.eraser:
-        walls.remove(cell);
-        if (cell == start) start = null;
-        if (cell == end) end = null;
-    }
-    notifyListeners();
+  /// Default ends that a wall-free board can always connect with a snake.
+  void _resetEnds() {
+    start = const Cell(0, 0);
+    end = size.isEven ? Cell(size - 1, 0) : Cell(size - 1, size - 1);
   }
 
-  bool get isValid {
-    if (start == null || end == null) return false;
-    if (start == end) return false;
-    final maze = _buildConfig();
-    return _isConnected(maze);
-  }
-
-  bool _isConnected(MazeConfig maze) {
-    final visited = <Cell>{};
-    final queue = [maze.start];
-    const dirs = [
-      [-1, 0],
-      [1, 0],
-      [0, -1],
-      [0, 1],
-    ];
-    while (queue.isNotEmpty) {
-      final cur = queue.removeAt(0);
-      if (visited.contains(cur)) continue;
-      visited.add(cur);
-      for (final d in dirs) {
-        final n = Cell(cur.row + d[0], cur.col + d[1]);
-        if (maze.isValid(n) && !visited.contains(n)) queue.add(n);
-      }
-    }
-    return visited.contains(maze.end) && visited.length == maze.totalCells;
-  }
-
-  MazeConfig _buildConfig() => MazeConfig(
+  MazeConfig get config => MazeConfig(
         size: size,
-        start: start ?? Cell(0, 0),
-        end: end ?? Cell(size - 1, size - 1),
+        start: start,
+        end: end,
         walls: walls.toList(),
         levelNumber: 0,
         isCustom: true,
+        customId: savedId,
+        solution: solution,
       );
 
-  Future<void> saveLocal() async {
-    if (start == null || end == null) return;
-    final isar = _isar;
-    if (isar == null) return;
-    final level = CustomLevel()
-      ..uid = FirebaseAuth.instance.currentUser?.uid ?? 'local'
-      ..title = title
-      ..size = size
-      ..startJson = jsonEncode(start!.toMap())
-      ..endJson = jsonEncode(end!.toMap())
-      ..wallsJson = jsonEncode(walls.map((w) => w.toMap()).toList())
-      ..createdAt = DateTime.now()
-      ..playCount = 0
-      ..rating = 0
-      ..ratingCount = 0
-      ..isPublished = false;
-    await isar.writeTxn(() => isar.customLevels.put(level));
+  int get openTiles => size * size - walls.length;
+
+  bool get isSolvable => check == EditorCheck.solvable && solution != null;
+
+  void setSize(int value) {
+    if (value == size) return;
+    size = value;
+    walls.clear();
+    savedId = null;
+    _resetEnds();
+    _changed();
   }
 
-  Future<void> publishToFirebase() async {
-    if (!isValid) return;
-    isPublishing = true;
+  void setTool(EditorTool value) {
+    tool = value;
     notifyListeners();
-    try {
-      await FirebaseFirestore.instance.collection('custom_levels').add({
-        'uid': FirebaseAuth.instance.currentUser?.uid ?? 'anon',
-        'title': title,
-        'size': size,
-        'start': start!.toMap(),
-        'end': end!.toMap(),
-        'walls': walls.map((w) => w.toMap()).toList(),
-        'createdAt': FieldValue.serverTimestamp(),
-        'playCount': 0,
-        'rating': 0,
-        'ratingCount': 0,
-      });
-      await saveLocal();
-    } finally {
-      isPublishing = false;
-      notifyListeners();
+  }
+
+  void setTitle(String value) {
+    title = value;
+    notifyListeners();
+  }
+
+  void toggleSolution() {
+    showSolution = !showSolution;
+    notifyListeners();
+  }
+
+  void clear() {
+    walls.clear();
+    _resetEnds();
+    _changed();
+  }
+
+  void load(SavedMaze maze) {
+    size = maze.size;
+    start = maze.start;
+    end = maze.end;
+    walls
+      ..clear()
+      ..addAll(maze.walls);
+    title = maze.title;
+    savedId = maze.id;
+    showSolution = false;
+    _changed();
+  }
+
+  // ------------------------------------------------------------ painting
+  /// Returns true when the board changed.
+  bool beginStroke(Cell cell) {
+    _lastStrokeCell = null;
+    _strokeAdds = tool == EditorTool.eraser ? false : null;
+    return _strokeTo(cell, dragging: false);
+  }
+
+  bool continueStroke(Cell cell) => _strokeTo(cell, dragging: true);
+
+  bool _strokeTo(Cell cell, {required bool dragging}) {
+    if (cell == _lastStrokeCell) return false;
+    if (cell.row < 0 || cell.col < 0 || cell.row >= size || cell.col >= size) {
+      return false;
     }
+    _lastStrokeCell = cell;
+    var changed = false;
+    switch (tool) {
+      case EditorTool.wall:
+      case EditorTool.eraser:
+        if (cell == start || cell == end) break;
+        // The first wall tile of a stroke decides: add walls or remove them.
+        final adds = _strokeAdds ??= !walls.contains(cell);
+        changed = adds ? walls.add(cell) : walls.remove(cell);
+      case EditorTool.start:
+        if (cell == start) break;
+        // Dragging never wipes walls or swaps ends; a tap may.
+        if (dragging && (cell == end || walls.contains(cell))) break;
+        if (cell == end) end = start;
+        walls.remove(cell);
+        start = cell;
+        changed = true;
+      case EditorTool.end:
+        if (cell == end) break;
+        if (dragging && (cell == start || walls.contains(cell))) break;
+        if (cell == start) start = end;
+        walls.remove(cell);
+        end = cell;
+        changed = true;
+    }
+    if (changed) _changed();
+    return changed;
+  }
+
+  void endStroke() {
+    _lastStrokeCell = null;
+    _strokeAdds = null;
+  }
+
+  // ---------------------------------------------------------- validation
+  void _changed() {
+    solution = null;
+    check = EditorCheck.checking;
+    notifyListeners();
+    _scheduleCheck();
+  }
+
+  void _scheduleCheck({bool immediate = false}) {
+    _debounce?.cancel();
+    final token = ++_token;
+    _debounce = Timer(
+      immediate ? Duration.zero : const Duration(milliseconds: 260),
+      () => _runCheck(token),
+    );
+  }
+
+  Future<void> _runCheck(int token) async {
+    final maze = config;
+    final quick = quickCheck(maze);
+    if (quick != null) {
+      _finish(token, quick, null);
+      return;
+    }
+    SolveOutcome outcome;
+    try {
+      outcome = await compute(_analyzeInBackground, maze);
+    } catch (_) {
+      // Platforms without isolates: solve here with a shorter budget.
+      outcome = MazeSolver.analyze(maze,
+          budget: const Duration(milliseconds: 900));
+    }
+    _finish(
+      token,
+      outcome.solvable
+          ? EditorCheck.solvable
+          : outcome.timedOut
+              ? EditorCheck.unknown
+              : EditorCheck.noRoute,
+      outcome.route,
+    );
+  }
+
+  void _finish(int token, EditorCheck result, List<Cell>? route) {
+    if (_disposed || token != _token) return;
+    check = result;
+    solution = route;
+    notifyListeners();
+  }
+
+  /// Cheap checks that explain why a board cannot work.
+  static EditorCheck? quickCheck(MazeConfig maze) {
+    final open = maze.openCells.toList();
+    if (open.length < 4) return EditorCheck.tooSmall;
+    final seen = <Cell>{maze.start};
+    final queue = [maze.start];
+    while (queue.isNotEmpty) {
+      final cur = queue.removeLast();
+      for (final d in Direction.values) {
+        final next = Cell(cur.row + d.dr, cur.col + d.dc);
+        if (maze.isValid(next) && seen.add(next)) queue.add(next);
+      }
+    }
+    if (seen.length != open.length) return EditorCheck.unreachable;
+
+    var dark = 0;
+    for (final c in open) {
+      if ((c.row + c.col).isEven) dark++;
+    }
+    final light = open.length - dark;
+    final startDark = (maze.start.row + maze.start.col).isEven;
+    final endDark = (maze.end.row + maze.end.col).isEven;
+    final parityOk = open.length.isOdd
+        ? startDark == endDark &&
+            (startDark ? dark == light + 1 : light == dark + 1)
+        : startDark != endDark && dark == light;
+    if (!parityOk) return EditorCheck.parity;
+
+    for (final c in open) {
+      if (c == maze.start || c == maze.end) continue;
+      var exits = 0;
+      for (final d in Direction.values) {
+        if (maze.isValid(Cell(c.row + d.dr, c.col + d.dc))) exits++;
+      }
+      if (exits <= 1) return EditorCheck.deadEnd;
+    }
+    return null;
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _debounce?.cancel();
+    super.dispose();
   }
 }
 
 // ─── Editor Screen ────────────────────────────────────────────────────────────
 
-class EditorScreen extends ConsumerWidget {
+class EditorScreen extends ConsumerStatefulWidget {
   const EditorScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final editor = ref.watch(_editorProvider);
-    final scheme = Theme.of(context).colorScheme;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final isTablet = MediaQuery.sizeOf(context).shortestSide >= 600;
+  ConsumerState<EditorScreen> createState() => _EditorScreenState();
+}
 
-    return Scaffold(
-      backgroundColor:
-          isDark ? const Color(0xFF121212) : const Color(0xFFF8F8F6),
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios_rounded),
-          onPressed: () => Navigator.pop(context),
+class _EditorScreenState extends ConsumerState<EditorScreen>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _clock = AnimationController(
+    vsync: this,
+    duration: const Duration(seconds: 6),
+  )..repeat();
+  bool _saving = false;
+
+  @override
+  void dispose() {
+    _clock.dispose();
+    super.dispose();
+  }
+
+  AppLocalizations get _l10n => context.l10n;
+
+  void _toast(String text, {bool good = true}) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        behavior: SnackBarBehavior.floating,
+        backgroundColor: good ? GameColors.mint : GameColors.red,
+        content: Text(text,
+            style: GameText.title(14,
+                color: good ? GameColors.ink : Colors.white)),
+      ));
+  }
+
+  String _titleOf(EditorNotifier editor) =>
+      editor.title ?? _l10n.t('editor_default_name');
+
+  Future<void> _testPlay(EditorNotifier editor) async {
+    if (!editor.isSolvable) return;
+    unawaited(ref.read(soundServiceProvider).play(SoundCue.tap));
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => GameScreen(level: 0, maze: editor.config),
+      ),
+    );
+  }
+
+  SavedMaze _snapshot(EditorNotifier editor, {bool published = false}) {
+    final id = editor.savedId ??
+        DateTime.now().millisecondsSinceEpoch.toRadixString(36);
+    return SavedMaze(
+      id: id,
+      title: _titleOf(editor),
+      size: editor.size,
+      start: editor.start,
+      end: editor.end,
+      walls: editor.walls.toList(),
+      createdAt: DateTime.now(),
+      published: published,
+      solution: editor.solution,
+    );
+  }
+
+  Future<void> _save(EditorNotifier editor, {bool published = false}) async {
+    if (!editor.isSolvable) return;
+    setState(() => _saving = true);
+    try {
+      final maze = _snapshot(editor, published: published);
+      await ref
+          .read(customMazeServiceProvider)
+          .save(ref.read(currentUidProvider), maze);
+      editor.savedId = maze.id;
+      ref.invalidate(savedMazesProvider);
+      if (!published && mounted) _toast(_l10n.t('editor_saved'));
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _publish(EditorNotifier editor) async {
+    if (!editor.isSolvable || editor.isPublishing) return;
+    final user = ref.read(firebaseReadyProvider)
+        ? FirebaseAuth.instance.currentUser
+        : null;
+    if (user == null || ref.read(offlineModeProvider)) {
+      _toast(_l10n.t('editor_publish_login'), good: false);
+      return;
+    }
+    editor.isPublishing = true;
+    setState(() {});
+    try {
+      await FirebaseFirestore.instance.collection('custom_levels').add({
+        'uid': user.uid,
+        'title': _titleOf(editor),
+        'size': editor.size,
+        'start': editor.start.toMap(),
+        'end': editor.end.toMap(),
+        'walls': editor.walls.map((w) => w.toMap()).toList(),
+        'createdAt': FieldValue.serverTimestamp(),
+        'playCount': 0,
+        'rating': 0,
+        'ratingCount': 0,
+      }).timeout(const Duration(seconds: 15));
+      await _save(editor, published: true);
+      if (mounted) _toast(_l10n.t('editor_published'));
+    } catch (_) {
+      if (mounted) _toast(_l10n.t('editor_publish_failed'), good: false);
+    } finally {
+      editor.isPublishing = false;
+      if (mounted) setState(() {});
+    }
+  }
+
+  Future<void> _rename(EditorNotifier editor) async {
+    final controller = TextEditingController(text: _titleOf(editor));
+    final result = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: GameColors.panel,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        title: Text(_l10n.t('editor_rename'), style: GameText.title(20)),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          maxLength: 30,
+          style: GameText.label(16),
+          decoration: InputDecoration(hintText: _l10n.t('editor_name_hint')),
+          onSubmitted: (v) => Navigator.pop(ctx, v),
         ),
-        title: GestureDetector(
-          onTap: () => _editTitle(context, editor),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                editor.title,
-                style: const TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-              const SizedBox(width: 4),
-              Icon(
-                Icons.edit_rounded,
-                size: 14,
-                color: scheme.onSurface.withOpacity(0.4),
-              ),
-            ],
-          ),
-        ),
-        centerTitle: true,
         actions: [
-          // Kaydet
           TextButton(
-            onPressed: editor.isValid
-                ? () async {
-                    await editor.saveLocal();
-                    if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Kaydedildi!')),
-                      );
-                    }
-                  }
-                : null,
-            child: const Text('Kaydet'),
+            onPressed: () => Navigator.pop(ctx),
+            child: Text(_l10n.t('cancel')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, controller.text),
+            child: Text(_l10n.t('ok')),
           ),
         ],
       ),
-      body: Column(
-        children: [
-          // Grid boyutu seçici
-          _SizePicker(current: editor.size, onChanged: editor.setSize),
+    );
+    controller.dispose();
+    final name = result?.trim() ?? '';
+    if (name.isNotEmpty) editor.setTitle(name);
+  }
 
-          // Araç çubuğu
-          _ToolBar(
-            tool: editor.tool,
-            onChanged: (t) {
-              editor.tool = t;
-              editor.notifyListeners();
-            },
+  Future<void> _openList(EditorNotifier editor) async {
+    unawaited(ref.read(soundServiceProvider).play(SoundCue.tap));
+    final picked = await showModalBottomSheet<_ListAction>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => const _MyMazesSheet(),
+    );
+    if (picked == null || !mounted) return;
+    editor.load(picked.maze);
+    if (picked.play) {
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => GameScreen(
+            level: 0,
+            maze: picked.maze.toConfig(solution: picked.maze.solution),
           ),
+        ),
+      );
+    }
+  }
 
-          // Grid
-          Expanded(
-            child: Padding(
-              padding: EdgeInsets.all(isTablet ? 24 : 16),
-              child: LayoutBuilder(
-                builder: (ctx, c) {
-                  final size =
-                      (c.maxWidth < c.maxHeight ? c.maxWidth : c.maxHeight)
-                          .clamp(280.0, isTablet ? 760.0 : 560.0)
-                          .toDouble();
-                  return Center(
-                    child: SizedBox(
-                      width: size,
-                      height: size,
-                      child: _EditorGrid(
-                        editor: editor,
-                        gridSize: size,
-                        isDark: isDark,
+  @override
+  Widget build(BuildContext context) {
+    final editor = ref.watch(_editorProvider);
+    final theme = ref.watch(activeThemeProvider);
+    final l10n = context.l10n;
+    final wide = MediaQuery.sizeOf(context).width >= 600;
+
+    final board = LayoutBuilder(builder: (context, constraints) {
+      final side = constraints.biggest.shortestSide.clamp(200.0, 620.0);
+      return Center(
+        child: SizedBox.square(
+          dimension: side,
+          child: _EditorBoard(
+            editor: editor,
+            theme: theme,
+            clock: _clock,
+          ),
+        ),
+      );
+    });
+
+    return GameScaffold(
+      title: l10n.t('home_editor').toUpperCase(),
+      accent: GameColors.mint,
+      actions: [
+        GameIconButton(
+          icon: Icons.folder_open_rounded,
+          tooltip: l10n.t('editor_my_mazes'),
+          color: GameColors.mint,
+          iconColor: GameColors.ink,
+          size: 44,
+          onPressed: () => _openList(editor),
+        ),
+      ],
+      body: Center(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: wide ? 640 : 520),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+            child: Column(
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: GestureDetector(
+                        onTap: () => _rename(editor),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 12, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.25),
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  _titleOf(editor),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: GameText.title(15),
+                                ),
+                              ),
+                              const Icon(Icons.edit_rounded,
+                                  size: 16, color: GameColors.textMuted),
+                            ],
+                          ),
+                        ),
                       ),
                     ),
-                  );
-                },
+                    const SizedBox(width: 8),
+                    for (final s in const [4, 5, 6, 7, 8])
+                      Padding(
+                        padding: const EdgeInsets.only(left: 4),
+                        child: _SizeChip(
+                          size: s,
+                          selected: s == editor.size,
+                          onTap: () {
+                            GameHaptics.selection();
+                            editor.setSize(s);
+                          },
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Expanded(child: board),
+                const SizedBox(height: 10),
+                _StatusBar(editor: editor),
+                const SizedBox(height: 10),
+                _ToolRow(editor: editor),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      flex: 5,
+                      child: GameButton(
+                        onPressed:
+                            editor.isSolvable ? () => _testPlay(editor) : null,
+                        color: GameColors.mint,
+                        glow: editor.isSolvable,
+                        height: 54,
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.play_arrow_rounded, size: 24),
+                              const SizedBox(width: 6),
+                              Text(l10n.t('editor_test'),
+                                  style: GameText.label(16)),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      flex: 4,
+                      child: GameButton(
+                        onPressed: editor.isSolvable && !_saving
+                            ? () => _save(editor)
+                            : null,
+                        color: GameColors.sky,
+                        variant: GameButtonVariant.glass,
+                        height: 54,
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.save_outlined, size: 20),
+                              const SizedBox(width: 6),
+                              Text(l10n.t('editor_save'),
+                                  style: GameText.label(15)),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      flex: 4,
+                      child: GameButton(
+                        onPressed: editor.isSolvable && !editor.isPublishing
+                            ? () => _publish(editor)
+                            : null,
+                        color: GameColors.purple,
+                        variant: GameButtonVariant.glass,
+                        height: 54,
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        child: editor.isPublishing
+                            ? const SizedBox.square(
+                                dimension: 22,
+                                child: CircularProgressIndicator(
+                                    strokeWidth: 3, color: Colors.white),
+                              )
+                            : FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const Icon(Icons.public_rounded,
+                                        color: Colors.white, size: 22),
+                                    const SizedBox(width: 4),
+                                    Text(l10n.t('editor_publish'),
+                                        style: GameText.title(16)),
+                                  ],
+                                ),
+                              ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ─── Board ───────────────────────────────────────────────────────────────────
+
+class _EditorBoard extends StatelessWidget {
+  final EditorNotifier editor;
+  final MazeTheme theme;
+  final Animation<double> clock;
+
+  const _EditorBoard({
+    required this.editor,
+    required this.theme,
+    required this.clock,
+  });
+
+  Cell _cellAt(Offset p, double side) {
+    final s = side / editor.size;
+    return Cell((p.dy / s).floor(), (p.dx / s).floor());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final maze = editor.config;
+    final route = editor.showSolution ? editor.solution : null;
+    return LayoutBuilder(builder: (context, constraints) {
+      final side = constraints.maxWidth;
+      void feedback(bool changed) {
+        if (changed) GameHaptics.selection();
+      }
+
+      return Listener(
+        behavior: HitTestBehavior.opaque,
+        onPointerDown: (e) =>
+            feedback(editor.beginStroke(_cellAt(e.localPosition, side))),
+        onPointerMove: (e) =>
+            feedback(editor.continueStroke(_cellAt(e.localPosition, side))),
+        onPointerUp: (_) => editor.endStroke(),
+        onPointerCancel: (_) => editor.endStroke(),
+        child: AnimatedBuilder(
+          animation: clock,
+          builder: (context, _) => CustomPaint(
+            size: Size.square(side),
+            painter: MazePainter(
+              gameState: GameState(
+                maze: maze,
+                path: route ?? [maze.start],
+                moveCount: 0,
+                isWon: false,
+                history: const [],
+              ),
+              theme: theme,
+              time: clock.value * 6,
+            ),
+          ),
+        ),
+      );
+    });
+  }
+}
+
+// ─── Status / tools ──────────────────────────────────────────────────────────
+
+class _StatusBar extends StatelessWidget {
+  final EditorNotifier editor;
+  const _StatusBar({required this.editor});
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final (IconData icon, Color color, String text) = switch (editor.check) {
+      EditorCheck.checking => (
+          Icons.hourglass_top_rounded,
+          GameColors.textSoft,
+          l10n.t('editor_checking')
+        ),
+      EditorCheck.solvable => (
+          Icons.check_circle_rounded,
+          GameColors.mint,
+          l10n.t('editor_ok').replaceAll('{n}', '${editor.openTiles}')
+        ),
+      EditorCheck.noRoute => (
+          Icons.cancel_rounded,
+          GameColors.red,
+          l10n.t('editor_no_route')
+        ),
+      EditorCheck.unreachable => (
+          Icons.cancel_rounded,
+          GameColors.red,
+          l10n.t('editor_unreachable')
+        ),
+      EditorCheck.parity => (
+          Icons.swap_horiz_rounded,
+          GameColors.orange,
+          l10n.t('editor_parity')
+        ),
+      EditorCheck.deadEnd => (
+          Icons.block_rounded,
+          GameColors.orange,
+          l10n.t('editor_dead_end')
+        ),
+      EditorCheck.tooSmall => (
+          Icons.grid_off_rounded,
+          GameColors.orange,
+          l10n.t('editor_too_small')
+        ),
+      EditorCheck.unknown => (
+          Icons.help_rounded,
+          GameColors.yellow,
+          l10n.t('editor_unknown')
+        ),
+    };
+    return GamePanel(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      radius: 16,
+      color: Colors.black.withValues(alpha: 0.25),
+      borderColor: color.withValues(alpha: 0.6),
+      child: Row(
+        children: [
+          Icon(icon, color: color, size: 22),
+          const SizedBox(width: 8),
+          Expanded(
+            child: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 180),
+              child: Text(
+                text,
+                key: ValueKey(text),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: GameText.label(13, color: color),
               ),
             ),
           ),
-
-          // Yayınla
-          Padding(
-            padding: EdgeInsets.fromLTRB(
-              isTablet ? 24 : 20,
-              0,
-              isTablet ? 24 : 20,
-              isTablet ? 24 : 20,
+          if (editor.isSolvable) ...[
+            const SizedBox(width: 6),
+            GestureDetector(
+              onTap: editor.toggleSolution,
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                decoration: BoxDecoration(
+                  color: editor.showSolution
+                      ? GameColors.mint
+                      : Colors.white.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      editor.showSolution
+                          ? Icons.visibility_rounded
+                          : Icons.visibility_off_rounded,
+                      size: 16,
+                      color: editor.showSolution
+                          ? GameColors.ink
+                          : Colors.white,
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      l10n.t('editor_solution'),
+                      style: GameText.label(12,
+                          color: editor.showSolution
+                              ? GameColors.ink
+                              : Colors.white),
+                    ),
+                  ],
+                ),
+              ),
             ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton(
-                    onPressed: editor.isValid
-                        ? () => _testPlay(context, editor)
-                        : null,
-                    style: OutlinedButton.styleFrom(
-                      minimumSize: Size(0, isTablet ? 54 : 46),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _ToolRow extends StatelessWidget {
+  final EditorNotifier editor;
+  const _ToolRow({required this.editor});
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final tools = [
+      (EditorTool.wall, Icons.grid_view_rounded, l10n.t('editor_wall')),
+      (EditorTool.start, Icons.face_rounded, l10n.t('editor_start')),
+      (EditorTool.end, Icons.star_rounded, l10n.t('editor_target')),
+      (EditorTool.eraser, Icons.auto_fix_normal_rounded,
+          l10n.t('editor_erase')),
+    ];
+    return Row(
+      children: [
+        for (final t in tools)
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.only(right: 6),
+              child: GameButton(
+                onPressed: () {
+                  GameHaptics.selection();
+                  editor.setTool(t.$1);
+                },
+                color: GameColors.accent,
+                variant: t.$1 == editor.tool
+                    ? GameButtonVariant.glass
+                    : GameButtonVariant.ghost,
+                height: 56,
+                radius: 14,
+                padding: const EdgeInsets.symmetric(horizontal: 2),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(t.$2,
+                        size: 22,
+                        color: t.$1 == editor.tool
+                            ? GameColors.accent
+                            : GameColors.textSoft),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        t.$3,
+                        style: GameText.label(11.5,
+                            color: t.$1 == editor.tool
+                                ? GameColors.text
+                                : GameColors.textSoft),
                       ),
                     ),
-                    child: const Text('▶ Test Oyna'),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        GameIconButton(
+          icon: Icons.delete_sweep_rounded,
+          tooltip: l10n.t('editor_clear'),
+          color: GameColors.red,
+          size: 52,
+          onPressed: () {
+            GameHaptics.medium();
+            editor.clear();
+          },
+        ),
+      ],
+    );
+  }
+}
+
+class _SizeChip extends StatelessWidget {
+  final int size;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _SizeChip({
+    required this.size,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        width: 38,
+        height: 38,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: selected
+              ? GameColors.mint.withValues(alpha: 0.16)
+              : Colors.white.withValues(alpha: 0.04),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: selected
+                ? GameColors.mint.withValues(alpha: 0.75)
+                : Colors.white.withValues(alpha: 0.08),
+          ),
+        ),
+        child: Text(
+          '$size',
+          style: GameText.number(16,
+              color: selected ? GameColors.text : GameColors.textSoft),
+        ),
+      ),
+    );
+  }
+}
+
+// ─── My mazes ────────────────────────────────────────────────────────────────
+
+class _ListAction {
+  final SavedMaze maze;
+  final bool play;
+  const _ListAction(this.maze, {required this.play});
+}
+
+class _MyMazesSheet extends ConsumerWidget {
+  const _MyMazesSheet();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = context.l10n;
+    final mazes = ref.watch(savedMazesProvider);
+    final theme = ref.watch(activeThemeProvider);
+    return FractionallySizedBox(
+      heightFactor: 0.8,
+      child: Container(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [GameColors.panelLight, GameColors.panel],
+          ),
+          borderRadius: BorderRadius.vertical(top: Radius.circular(30)),
+        ),
+        child: SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+            child: Column(
+              children: [
+                Container(
+                  width: 44,
+                  height: 5,
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.35),
+                    borderRadius: BorderRadius.circular(3),
                   ),
                 ),
-                const SizedBox(width: 10),
+                const SizedBox(height: 10),
+                OutlinedTitle(l10n.t('editor_my_mazes'), size: 30),
+                const SizedBox(height: 10),
                 Expanded(
-                  child: FilledButton(
-                    onPressed: editor.isValid && !editor.isPublishing
-                        ? () async {
-                            await editor.publishToFirebase();
-                            if (context.mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                  content: Text('🌍 Yayınlandı!'),
-                                ),
-                              );
-                            }
-                          }
-                        : null,
-                    style: FilledButton.styleFrom(
-                      minimumSize: Size(0, isTablet ? 54 : 46),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                    ),
-                    child: editor.isPublishing
-                        ? const SizedBox(
-                            width: 18,
-                            height: 18,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: Colors.white,
+                  child: mazes.when(
+                    loading: () => const Center(
+                        child: CircularProgressIndicator(
+                            color: GameColors.yellow)),
+                    error: (_, __) => const SizedBox.shrink(),
+                    data: (list) => list.isEmpty
+                        ? Center(
+                            child: Text(
+                              l10n.t('editor_empty_list'),
+                              textAlign: TextAlign.center,
+                              style: GameText.body(15),
                             ),
                           )
-                        : const Text('🌍 Yayınla'),
+                        : ListView.separated(
+                            itemCount: list.length,
+                            separatorBuilder: (_, __) =>
+                                const SizedBox(height: 10),
+                            itemBuilder: (context, i) => _SavedMazeTile(
+                              maze: list[i],
+                              theme: theme,
+                              onPlay: () => Navigator.pop(
+                                  context, _ListAction(list[i], play: true)),
+                              onEdit: () => Navigator.pop(
+                                  context, _ListAction(list[i], play: false)),
+                              onDelete: () async {
+                                await ref
+                                    .read(customMazeServiceProvider)
+                                    .delete(ref.read(currentUidProvider),
+                                        list[i].id);
+                                ref.invalidate(savedMazesProvider);
+                              },
+                            ),
+                          ),
                   ),
                 ),
               ],
             ),
           ),
-        ],
-      ),
-    );
-  }
-
-  void _editTitle(BuildContext context, EditorNotifier editor) {
-    final ctrl = TextEditingController(text: editor.title);
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Labirent Adı'),
-        content: TextField(
-          controller: ctrl,
-          maxLength: 30,
-          decoration: const InputDecoration(hintText: 'Adını gir...'),
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('İptal'),
-          ),
-          FilledButton(
-            onPressed: () {
-              if (ctrl.text.trim().isNotEmpty) {
-                editor.title = ctrl.text.trim();
-                editor.notifyListeners();
-              }
-              Navigator.pop(ctx);
-            },
-            child: const Text('Tamam'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _testPlay(BuildContext context, EditorNotifier editor) {
-    // TODO: EditorNotifier'dan MazeConfig oluşturup GameScreen'e yönlendir
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Test modu — GameScreen entegrasyonu gerekli'),
       ),
     );
   }
 }
 
-// ─── Editor Grid ─────────────────────────────────────────────────────────────
+class _SavedMazeTile extends StatelessWidget {
+  final SavedMaze maze;
+  final MazeTheme theme;
+  final VoidCallback onPlay;
+  final VoidCallback onEdit;
+  final VoidCallback onDelete;
 
-class _EditorGrid extends StatelessWidget {
-  final EditorNotifier editor;
-  final double gridSize;
-  final bool isDark;
-
-  const _EditorGrid({
-    required this.editor,
-    required this.gridSize,
-    required this.isDark,
+  const _SavedMazeTile({
+    required this.maze,
+    required this.theme,
+    required this.onPlay,
+    required this.onEdit,
+    required this.onDelete,
   });
 
   @override
   Widget build(BuildContext context) {
-    final n = editor.size;
-    final cs = gridSize / n;
-
-    return GestureDetector(
-      onPanUpdate: (d) {
-        final col = (d.localPosition.dx / cs).floor();
-        final row = (d.localPosition.dy / cs).floor();
-        if (row >= 0 && row < n && col >= 0 && col < n) {
-          editor.tapCell(Cell(row, col));
-        }
-      },
-      onTapDown: (d) {
-        final col = (d.localPosition.dx / cs).floor();
-        final row = (d.localPosition.dy / cs).floor();
-        if (row >= 0 && row < n && col >= 0 && col < n) {
-          editor.tapCell(Cell(row, col));
-        }
-      },
-      child: Container(
-        decoration: BoxDecoration(
-          color: isDark ? const Color(0xFF1A1A1A) : const Color(0xFFF5F4F0),
-          borderRadius: BorderRadius.circular(16),
-        ),
-        child: GridView.builder(
-          physics: const NeverScrollableScrollPhysics(),
-          shrinkWrap: true,
-          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: n,
-            mainAxisSpacing: 2,
-            crossAxisSpacing: 2,
-          ),
-          itemCount: n * n,
-          itemBuilder: (ctx, i) {
-            final row = i ~/ n, col = i % n;
-            final cell = Cell(row, col);
-            Color color;
-            String? label;
-
-            if (cell == editor.start) {
-              color = const Color(0xFF86EFAC);
-              label = 'S';
-            } else if (cell == editor.end) {
-              color = const Color(0xFF93C5FD);
-              label = 'B';
-            } else if (editor.walls.contains(cell)) {
-              color =
-                  isDark ? const Color(0xFF374151) : const Color(0xFF9CA3AF);
-            } else {
-              color =
-                  isDark ? const Color(0xFF252525) : const Color(0xFFF1F0EC);
-            }
-
-            return AnimatedContainer(
-              duration: const Duration(milliseconds: 120),
-              margin: const EdgeInsets.all(1),
-              decoration: BoxDecoration(
-                color: color,
-                borderRadius: BorderRadius.circular(6),
+    final l10n = context.l10n;
+    final config = maze.toConfig();
+    return GamePanel(
+      padding: const EdgeInsets.all(10),
+      radius: 18,
+      color: Colors.black.withValues(alpha: 0.2),
+      child: Row(
+        children: [
+          CustomPaint(
+            size: const Size.square(64),
+            painter: MazePainter(
+              gameState: GameState(
+                maze: config,
+                path: [config.start],
+                moveCount: 0,
+                isWon: false,
+                history: const [],
               ),
-              child: label != null
-                  ? Center(
-                      child: Text(
-                        label,
-                        style: const TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w700,
-                          color: Color(0xFF1A1A1A),
+              theme: theme,
+              showFace: false,
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(maze.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: GameText.title(15)),
+                const SizedBox(height: 2),
+                Row(
+                  children: [
+                    Text('${maze.size}×${maze.size}',
+                        style: GameText.label(12,
+                            color: GameColors.textMuted)),
+                    if (maze.published) ...[
+                      const SizedBox(width: 6),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 6, vertical: 1),
+                        decoration: BoxDecoration(
+                          color: GameColors.purple,
+                          borderRadius: BorderRadius.circular(8),
                         ),
+                        child: Text(l10n.t('editor_published_badge'),
+                            style: GameText.label(10.5)),
                       ),
-                    )
-                  : null,
-            );
-          },
-        ),
-      ),
-    );
-  }
-}
-
-// ─── Size Picker ─────────────────────────────────────────────────────────────
-
-class _SizePicker extends StatelessWidget {
-  final int current;
-  final ValueChanged<int> onChanged;
-  const _SizePicker({required this.current, required this.onChanged});
-
-  @override
-  Widget build(BuildContext context) {
-    final isTablet = MediaQuery.sizeOf(context).shortestSide >= 600;
-    return Center(
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: isTablet ? 620 : double.infinity),
-        child: Padding(
-          padding: EdgeInsets.symmetric(
-            horizontal: isTablet ? 24 : 20,
-            vertical: 8,
-          ),
-          child: Row(
-            children: [
-              Text(
-                'Grid:',
-                style: TextStyle(
-                  fontSize: 13,
-                  color: Theme.of(
-                    context,
-                  ).colorScheme.onSurface.withOpacity(0.5),
+                    ],
+                  ],
                 ),
-              ),
-              const SizedBox(width: 10),
-              ...[4, 5, 6, 7, 8].map((s) {
-                final selected = s == current;
-                return GestureDetector(
-                  onTap: () => onChanged(s),
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 200),
-                    margin: const EdgeInsets.only(right: 6),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 6,
-                    ),
-                    decoration: BoxDecoration(
-                      color: selected
-                          ? Theme.of(context).colorScheme.primary
-                          : Theme.of(context).colorScheme.surfaceVariant,
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Text(
-                      '${s}x$s',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w500,
-                        color: selected
-                            ? Theme.of(context).colorScheme.onPrimary
-                            : Theme.of(context).colorScheme.onSurface,
-                      ),
-                    ),
-                  ),
-                );
-              }),
-            ],
+              ],
+            ),
           ),
-        ),
-      ),
-    );
-  }
-}
-
-// ─── Tool Bar ────────────────────────────────────────────────────────────────
-
-class _ToolBar extends StatelessWidget {
-  final EditorTool tool;
-  final ValueChanged<EditorTool> onChanged;
-  const _ToolBar({required this.tool, required this.onChanged});
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final isTablet = MediaQuery.sizeOf(context).shortestSide >= 600;
-    final tools = [
-      (EditorTool.wall, Icons.square_rounded, 'Duvar'),
-      (EditorTool.start, Icons.play_arrow_rounded, 'Başlangıç'),
-      (EditorTool.end, Icons.flag_rounded, 'Bitiş'),
-      (EditorTool.eraser, Icons.auto_fix_high_rounded, 'Sil'),
-    ];
-
-    return Center(
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: isTablet ? 620 : double.infinity),
-        child: Padding(
-          padding: EdgeInsets.symmetric(
-            horizontal: isTablet ? 24 : 20,
-            vertical: 4,
+          GameIconButton(
+            icon: Icons.delete_rounded,
+            tooltip: l10n.t('delete'),
+            color: GameColors.red,
+            size: 38,
+            onPressed: onDelete,
           ),
-          child: Row(
-            children: tools.map((t) {
-              final selected = t.$1 == tool;
-              return Expanded(
-                child: GestureDetector(
-                  onTap: () => onChanged(t.$1),
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 180),
-                    margin: const EdgeInsets.only(right: 6),
-                    padding: const EdgeInsets.symmetric(vertical: 8),
-                    decoration: BoxDecoration(
-                      color: selected ? scheme.primary : scheme.surfaceVariant,
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Column(
-                      children: [
-                        Icon(
-                          t.$2,
-                          size: 18,
-                          color: selected
-                              ? scheme.onPrimary
-                              : scheme.onSurface.withOpacity(0.6),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          t.$3,
-                          style: TextStyle(
-                            fontSize: 10,
-                            color: selected
-                                ? scheme.onPrimary
-                                : scheme.onSurface.withOpacity(0.6),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              );
-            }).toList(),
+          const SizedBox(width: 6),
+          GameIconButton(
+            icon: Icons.edit_rounded,
+            tooltip: l10n.t('edit'),
+            color: GameColors.sky,
+            size: 38,
+            onPressed: onEdit,
           ),
-        ),
+          const SizedBox(width: 6),
+          GameIconButton(
+            icon: Icons.play_arrow_rounded,
+            tooltip: l10n.t('play'),
+            color: GameColors.green,
+            size: 44,
+            onPressed: onPlay,
+          ),
+        ],
       ),
     );
   }
