@@ -28,6 +28,7 @@ import '../multiplayer/multiplayer_screen.dart';
 import '../profile/profile_screen.dart';
 import '../settings/settings_screen.dart';
 import '../streak/streak_screen.dart';
+import '../iap/iap_screen.dart';
 
 class HomeScreen extends ConsumerWidget {
   const HomeScreen({super.key});
@@ -303,7 +304,7 @@ class _TopBar extends ConsumerWidget {
           onTap: onStreak,
         ),
         const SizedBox(width: 8),
-        CoinPill(coins: coins),
+        CoinPill(coins: coins, onTap: () => openShop(context)),
         const SizedBox(width: 8),
         GameIconButton(
           icon: Icons.tune_rounded,

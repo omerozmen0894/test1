@@ -41,6 +41,18 @@
 	</array>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
+	<!-- AdMob app id: "Wrap Maze" (iOS). -->
+	<key>GADApplicationIdentifier</key>
+	<string>ca-app-pub-5053181094115035~8599775127</string>
+	<key>NSUserTrackingUsageDescription</key>
+	<string>This lets us show you more relevant ads. If you say no, the game works exactly the same; ads just are not personalised.</string>
+	<key>SKAdNetworkItems</key>
+	<array>
+		<dict>
+			<key>SKAdNetworkIdentifier</key>
+			<string>cstr6suwn9.skadnetwork</string>
+		</dict>
+	</array>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
 </dict>
