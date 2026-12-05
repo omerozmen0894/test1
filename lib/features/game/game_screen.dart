@@ -16,8 +16,10 @@ import '../../core/models/theme_model.dart';
 import '../../core/models/streak_model.dart';
 import '../../core/providers/firebase_status_provider.dart';
 import '../../core/providers/settings_provider.dart';
+import '../../core/services/ad_service.dart';
 import '../../core/services/auth_service.dart';
 import '../../core/services/daily_quest_service.dart';
+import '../../core/services/iap_service.dart';
 import '../../core/services/leaderboard_service.dart';
 import '../../core/services/offline_leaderboard_service.dart';
 import '../../core/services/progress_service.dart';
@@ -118,6 +120,9 @@ class _GameScreenState extends ConsumerState<GameScreen>
   int _shownSecond = -1;
   int _shownGhostKey = 0;
   bool _celebrate = false;
+  // A sheet is open over the board: the clock waits.
+  bool _modalOpen = false;
+  bool _advancing = false;
   Timer? _introTimer;
   bool _showPad = false;
 
@@ -240,11 +245,20 @@ class _GameScreenState extends ConsumerState<GameScreen>
     if (intro) _startIntro();
   }
 
-  void _goNext() {
+  Future<void> _goNext() async {
     if (_mode == GameMode.campaign && _level >= totalCampaignLevels) {
       Navigator.pop(context);
       return;
     }
+    if (_advancing) return;
+    _advancing = true;
+    try {
+      // The only place an interstitial may appear, under AdService's caps.
+      await AdService.instance.maybeShowInterstitial(level: _level);
+    } finally {
+      _advancing = false;
+    }
+    if (!mounted) return;
     _level++;
     _setup = _buildSetup();
     _restart(intro: true);
@@ -256,7 +270,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
         ((elapsed - _lastTick).inMicroseconds / 1e6).clamp(0.0, 0.1).toDouble();
     _lastTick = elapsed;
     _now += dt;
-    if (_layer == _Layer.none && _session.isPlaying) {
+    if (_layer == _Layer.none && _session.isPlaying && !_modalOpen) {
       final events = _session.tick(dt);
       if (events.isNotEmpty) _handleEvents(events);
       final left = _session.timeLeft;
@@ -497,14 +511,14 @@ class _GameScreenState extends ConsumerState<GameScreen>
 
   int get _hintStock {
     final settings = ref.read(settingsProvider).valueOrNull;
-    if (settings?.premiumUnlocked == true) return 99;
+    if (WmEntitlements.instance.premium) return 99;
     return _session.freeHintsLeft + (settings?.totalHints ?? 0);
   }
 
   Future<void> _useHint() async {
     if (!_inputEnabled) return;
     final settings = ref.read(settingsProvider).valueOrNull;
-    final premium = settings?.premiumUnlocked == true;
+    final premium = WmEntitlements.instance.premium;
     final stock = settings?.totalHints ?? 0;
     if (_session.freeHintsLeft > 0) {
       _handleEvents(_session.useHint());
@@ -522,7 +536,9 @@ class _GameScreenState extends ConsumerState<GameScreen>
       _handleEvents(events);
       return;
     }
-    // Out of hints: buy one with coins.
+    // Out of hints: a short ad, or coins.
+    if (await _offerHintAd()) return;
+    if (!mounted) return;
     final uid = ref.read(currentUidProvider);
     final ok = await ref.read(walletServiceProvider).spend(uid, _hintCost);
     if (!mounted) return;
@@ -535,6 +551,108 @@ class _GameScreenState extends ConsumerState<GameScreen>
     setState(() => _coins = math.max(0, _coins - _hintCost));
     _sound(SoundCue.coin);
     _handleEvents(_session.useHint(consumeFree: false));
+  }
+
+  /// Offers "watch an ad for a hint" when one is ready. True when the hint
+  /// was handled here (given, or the player closed the sheet).
+  Future<bool> _offerHintAd() async {
+    if (!AdService.instance.rewardedReady ||
+        !await AdRewards.canUse('hint', AdRewards.hintLimit)) {
+      return false;
+    }
+    if (!mounted) return true;
+    final tr = _l10n.isTr;
+    setState(() => _modalOpen = true);
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: const Color(0xFF0E1428),
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(tr ? 'İpucun kalmadı' : 'Out of hints',
+                  textAlign: TextAlign.center, style: GameText.display(24)),
+              const SizedBox(height: 8),
+              Text(
+                tr
+                    ? 'Kısa bir reklam izle ya da $_hintCost jeton kullan.'
+                    : 'Watch a short ad or use $_hintCost coins.',
+                textAlign: TextAlign.center,
+                style: GameText.body(14),
+              ),
+              const SizedBox(height: 18),
+              GameButton(
+                onPressed: () => Navigator.of(context).pop('ad'),
+                color: GameColors.mint,
+                glow: true,
+                width: double.infinity,
+                height: 54,
+                child: _buttonLabel(Icons.ondemand_video_rounded,
+                    tr ? 'Reklam izle · ücretsiz' : 'Watch ad · free'),
+              ),
+              const SizedBox(height: 10),
+              GameButton(
+                onPressed: () => Navigator.of(context).pop('coins'),
+                variant: GameButtonVariant.ghost,
+                width: double.infinity,
+                height: 50,
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    const CoinIcon(size: 18),
+                    const SizedBox(width: 6),
+                    Text('$_hintCost ${tr ? 'jeton' : 'coins'}'),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (mounted) setState(() => _modalOpen = false);
+    if (choice == 'coins') return false;
+    if (choice != 'ad') return true;
+    final watched = await AdRewards.watch('hint', AdRewards.hintLimit);
+    if (!mounted) return true;
+    if (watched == true) {
+      _handleEvents(_session.useHint(consumeFree: false));
+    } else if (watched == null) {
+      _showTip(tr ? 'Reklam şu an hazır değil.' : 'No ad available right now.');
+    }
+    return true;
+  }
+
+  Future<void> _continueWithAd() async {
+    final watched = await AdRewards.watch('continue', AdRewards.continueLimit);
+    if (!mounted) return;
+    if (watched == true && _session.status == SessionStatus.failed) {
+      setState(() {
+        _session.continueWithExtra();
+        _layer = _Layer.none;
+      });
+    } else if (watched == null) {
+      _showTip(_l10n.isTr
+          ? 'Bugünlük reklam hakkın doldu ya da reklam hazır değil.'
+          : 'No ad available, or today\'s limit is reached.');
+    }
+  }
+
+  /// The level's coins once more for watching an ad; true when granted.
+  Future<bool> _doubleCoinsWithAd() async {
+    final win = _win;
+    if (win == null || win.total <= 0) return false;
+    final watched = await AdRewards.watch('double', AdRewards.doubleLimit);
+    if (watched != true) return false;
+    final uid = ref.read(currentUidProvider);
+    final next = await ref.read(walletServiceProvider).add(uid, win.total);
+    ref.invalidate(coinBalanceProvider);
+    if (mounted) setState(() => _coins = next);
+    return true;
   }
 
   void _useFreeze() {
@@ -947,6 +1065,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
                         cost: _extraCost,
                         accent: accent,
                         onExtra: _buyExtra,
+                        onWatchAd: _continueWithAd,
                         onRetry: () => _restart(),
                         onHome: () => Navigator.pop(context),
                       ),
@@ -965,6 +1084,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
                           GameHaptics.medium();
                         },
                         onNext: _goNext,
+                        onDouble: _doubleCoinsWithAd,
                         onReplay: () => _restart(),
                         onHome: () => Navigator.pop(context),
                       ),
@@ -1995,6 +2115,9 @@ class _FailLayer extends StatelessWidget {
   final VoidCallback onRetry;
   final VoidCallback onHome;
 
+  /// Continue for free by watching a rewarded ad.
+  final VoidCallback? onWatchAd;
+
   const _FailLayer({
     required this.reason,
     required this.coins,
@@ -2003,6 +2126,7 @@ class _FailLayer extends StatelessWidget {
     required this.onExtra,
     required this.onRetry,
     required this.onHome,
+    this.onWatchAd,
   });
 
   @override
@@ -2049,6 +2173,24 @@ class _FailLayer extends StatelessWidget {
               style: GameText.body(14),
             ),
             const SizedBox(height: 22),
+            if (onWatchAd != null)
+              ListenableBuilder(
+                listenable: AdService.instance,
+                builder: (context, _) => AdService.instance.rewardedReady
+                    ? Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: GameButton(
+                          onPressed: onWatchAd,
+                          color: GameColors.mint,
+                          glow: true,
+                          width: double.infinity,
+                          height: 54,
+                          child: _buttonLabel(Icons.ondemand_video_rounded,
+                              tr ? 'Reklam izle · devam et' : 'Watch ad · continue'),
+                        ),
+                      )
+                    : const SizedBox.shrink(),
+              ),
             GameButton(
               onPressed: canBuy ? onExtra : null,
               color: GameColors.mint,
@@ -2110,6 +2252,9 @@ class _WinLayer extends StatefulWidget {
   final VoidCallback onReplay;
   final VoidCallback onHome;
 
+  /// Watch a rewarded ad for the level's coins once more; true if granted.
+  final Future<bool> Function()? onDouble;
+
   const _WinLayer({
     required this.data,
     required this.mode,
@@ -2120,6 +2265,7 @@ class _WinLayer extends StatefulWidget {
     required this.onNext,
     required this.onReplay,
     required this.onHome,
+    this.onDouble,
   });
 
   @override
@@ -2129,6 +2275,20 @@ class _WinLayer extends StatefulWidget {
 class _WinLayerState extends State<_WinLayer> {
   int _shownStars = 0;
   final List<Timer> _timers = [];
+  bool _watching = false;
+  bool _doubled = false;
+
+  Future<void> _double() async {
+    final onDouble = widget.onDouble;
+    if (onDouble == null || _watching || _doubled) return;
+    setState(() => _watching = true);
+    final granted = await onDouble();
+    if (!mounted) return;
+    setState(() {
+      _watching = false;
+      _doubled = granted;
+    });
+  }
 
   @override
   void initState() {
@@ -2271,7 +2431,7 @@ class _WinLayerState extends State<_WinLayer> {
                     const CoinIcon(size: 26),
                     const SizedBox(width: 10),
                     CountUpText(
-                      value: d.total,
+                      value: _doubled ? d.total * 2 : d.total,
                       prefix: '+',
                       style: GameText.display(28, color: GameColors.yellow),
                     ),
@@ -2332,6 +2492,39 @@ class _WinLayerState extends State<_WinLayer> {
                     ),
                   ),
                 const SizedBox(height: 22),
+                if (widget.onDouble != null && !_doubled && d.total > 0)
+                  ListenableBuilder(
+                    listenable: AdService.instance,
+                    builder: (context, _) {
+                      if (!AdService.instance.rewardedReady && !_watching) {
+                        return const SizedBox.shrink();
+                      }
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: GameButton(
+                          onPressed: _watching ? null : _double,
+                          color: GameColors.gold,
+                          variant: GameButtonVariant.glass,
+                          width: double.infinity,
+                          height: 50,
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              const Icon(Icons.ondemand_video_rounded, size: 20),
+                              const SizedBox(width: 8),
+                              Text(_watching
+                                  ? (tr ? 'Reklam açılıyor…' : 'Opening ad…')
+                                  : (tr ? 'Reklam izle · 2× jeton' : 'Watch ad · 2× coins')),
+                              const SizedBox(width: 8),
+                              const CoinIcon(size: 16),
+                              const SizedBox(width: 4),
+                              Text('+${d.total}'),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
                 if (hasNext) ...[
                   GameButton(
                     onPressed: widget.onNext,

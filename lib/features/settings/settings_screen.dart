@@ -12,8 +12,10 @@ import '../../core/models/maze_model.dart';
 import '../../core/models/theme_model.dart';
 import '../../core/providers/isar_provider.dart';
 import '../../core/providers/settings_provider.dart';
+import '../../core/services/ad_service.dart';
 import '../../core/services/auth_service.dart';
 import '../../core/services/custom_maze_service.dart';
+import '../../core/services/iap_service.dart';
 import '../../core/services/progress_service.dart';
 import '../../core/services/sound_service.dart';
 import '../../core/services/streak_service.dart';
@@ -22,6 +24,8 @@ import '../../core/ui/game_theme.dart';
 import '../../core/ui/game_widgets.dart';
 import '../game/game_provider.dart';
 import '../game/maze_painter.dart';
+import '../iap/iap_screen.dart';
+import 'privacy_policy_screen.dart';
 
 String _tr(BuildContext context, String tr, String en) =>
     context.l10n.isTr ? tr : en;
@@ -156,6 +160,19 @@ class SettingsScreen extends ConsumerWidget {
                     ),
                   ],
 
+                  // --------------------------------------------------- shop
+                  _SectionTitle(_tr(context, 'Mağaza', 'Shop')),
+                  _SettingsRow(
+                    icon: Icons.storefront_rounded,
+                    color: GameColors.gold,
+                    title: _tr(context, 'Mağaza', 'Shop'),
+                    subtitle: _tr(
+                        context,
+                        'Premium, reklamsız, ipucu ve jeton paketleri.',
+                        'Premium, remove ads, hint and coin packs.'),
+                    onTap: () => openShop(context),
+                  ),
+
                   // ------------------------------------------ sound & feel
                   _SectionTitle(_tr(context, 'Oyun', 'Game')),
                   GamePanel(
@@ -274,6 +291,73 @@ class SettingsScreen extends ConsumerWidget {
                                 },
                         ),
                     ],
+                  ),
+
+                  // ------------------------------------------------ privacy
+                  _SectionTitle(_tr(context, 'Gizlilik', 'Privacy')),
+                  GamePanel(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: Column(
+                      children: [
+                        ListenableBuilder(
+                          listenable: AdService.instance,
+                          builder: (context, _) =>
+                              AdService.instance.privacyOptionsRequired
+                                  ? Column(
+                                      children: [
+                                        _SettingsRow(
+                                          icon: Icons.tune_rounded,
+                                          color: GameColors.cyan,
+                                          title: _tr(context,
+                                              'Gizlilik seçenekleri', 'Privacy options'),
+                                          subtitle: _tr(
+                                              context,
+                                              'Reklam izinlerini gözden geçir.',
+                                              'Review your ad choices.'),
+                                          flat: true,
+                                          onTap: () => AdService.instance
+                                              .showPrivacyOptions(),
+                                        ),
+                                        const _RowDivider(),
+                                      ],
+                                    )
+                                  : const SizedBox.shrink(),
+                        ),
+                        _SettingsRow(
+                          icon: Icons.privacy_tip_outlined,
+                          color: GameColors.sky,
+                          title: _tr(context, 'Gizlilik politikası',
+                              'Privacy policy'),
+                          flat: true,
+                          onTap: () => Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                  builder: (_) =>
+                                      const PrivacyPolicyScreen())),
+                        ),
+                        if (AdService.supported) ...[
+                          const _RowDivider(),
+                          _SettingsRow(
+                            icon: Icons.restore_rounded,
+                            color: GameColors.purple,
+                            title: _tr(context, 'Satın alımları geri yükle',
+                                'Restore purchases'),
+                            subtitle: _tr(
+                                context,
+                                'Premium ve reklamsızı bu cihaza geri getir.',
+                                'Bring Premium and remove ads back to this device.'),
+                            flat: true,
+                            onTap: () {
+                              unawaited(
+                                  IAPService.instance.restorePurchases());
+                              _snack(
+                                  context,
+                                  _tr(context, 'Satın alımlar kontrol ediliyor…',
+                                      'Checking purchases…'));
+                            },
+                          ),
+                        ],
+                      ],
+                    ),
                   ),
 
                   // ------------------------------------------------ account
