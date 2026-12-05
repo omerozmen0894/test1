@@ -14,10 +14,11 @@ final adServiceProvider = Provider<AdService>((ref) => AdService.instance);
 /// units). Debug builds always use Google's test units; a release build with
 /// an empty id shows no ads of that kind (never test ads).
 class WmAdIds {
-  static const androidRewarded = '';
-  static const androidInterstitial = '';
-  static const iosRewarded = '';
-  static const iosInterstitial = '';
+  static const androidRewarded = 'ca-app-pub-5053181094115035/9543969942';
+  static const androidInterstitial =
+      'ca-app-pub-5053181094115035/7819165593';
+  static const iosRewarded = 'ca-app-pub-5053181094115035/1253757247';
+  static const iosInterstitial = 'ca-app-pub-5053181094115035/8940675577';
 
   static const _testAndroidRewarded = 'ca-app-pub-3940256099942544/5224354917';
   static const _testAndroidInterstitial =
