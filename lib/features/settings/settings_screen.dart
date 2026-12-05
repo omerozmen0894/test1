@@ -259,7 +259,8 @@ class SettingsScreen extends ConsumerWidget {
                   _SectionTitle(l10n.t('theme')),
                   _CoinShopCard(
                     coins: coins,
-                    premiumUnlocked: value.premiumUnlocked,
+                    premiumUnlocked: value.premiumUnlocked ||
+                        WmEntitlements.instance.premium,
                   ),
                   const SizedBox(height: 10),
                   GridView.count(
@@ -274,8 +275,12 @@ class SettingsScreen extends ConsumerWidget {
                         _ThemeCard(
                           theme: theme,
                           selected: value.themeId == theme.id,
-                          locked: theme.isPremium && !value.premiumUnlocked,
-                          onTap: theme.isPremium && !value.premiumUnlocked
+                          locked: theme.isPremium &&
+                              !value.premiumUnlocked &&
+                              !WmEntitlements.instance.premium,
+                          onTap: theme.isPremium &&
+                                  !value.premiumUnlocked &&
+                                  !WmEntitlements.instance.premium
                               ? () => _snack(
                                   context,
                                   _tr(

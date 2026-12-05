@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../database/progress_model.dart';
 import '../models/theme_model.dart';
 import '../services/auth_service.dart';
+import '../services/iap_service.dart';
 import 'isar_provider.dart';
 
 const _settingsPrefsPrefix = 'wrapMaze.settings.v1';
@@ -95,7 +96,11 @@ final activeThemeProvider = Provider<MazeTheme>((ref) {
   final id = value?.themeId ?? 'classic';
   final theme = AppThemes.all
       .firstWhere((t) => t.id == id, orElse: () => AppThemes.classic);
-  if (theme.isPremium && value?.premiumUnlocked != true) {
+  // Premium themes: unlocked with coins on this account, or by Premium
+  // bought on this device's store account.
+  if (theme.isPremium &&
+      value?.premiumUnlocked != true &&
+      !WmEntitlements.instance.premium) {
     return AppThemes.classic;
   }
   return theme;

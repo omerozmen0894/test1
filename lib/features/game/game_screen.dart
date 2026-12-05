@@ -614,11 +614,15 @@ class _GameScreenState extends ConsumerState<GameScreen>
         ),
       ),
     );
-    if (mounted) setState(() => _modalOpen = false);
-    if (choice == 'coins') return false;
-    if (choice != 'ad') return true;
+    if (choice != 'ad') {
+      if (mounted) setState(() => _modalOpen = false);
+      return choice != 'coins';
+    }
+    // The clock stays stopped while the ad plays (on iOS the game keeps
+    // running underneath it).
     final watched = await AdRewards.watch('hint', AdRewards.hintLimit);
     if (!mounted) return true;
+    setState(() => _modalOpen = false);
     if (watched == true) {
       _handleEvents(_session.useHint(consumeFree: false));
     } else if (watched == null) {
