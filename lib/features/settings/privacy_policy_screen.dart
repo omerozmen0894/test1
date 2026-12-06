@@ -31,12 +31,12 @@ class PrivacyPolicyScreen extends StatelessWidget {
     ),
     (
       'KVKK (Türkiye)',
-      'Kişisel verilerin 6698 sayılı KVKK kapsamında yukarıdaki amaçlarla işlenir. Hukuki sebepler: hizmetin sunulması (sözleşme), meşru menfaat (güvenlik, hata ayıklama, kişiselleştirilmemiş reklam) ve kişiselleştirilmiş reklam için açık rızan. Veriler, hizmet sağlayıcıların (Google, Apple) yurt dışındaki sunucularına aktarılır. Kişiselleştirilmiş reklam iznini Android\'de Ayarlar > Gizlilik, iOS\'ta telefonun Ayarlar > Gizlilik ve Güvenlik > Takip bölümünden geri alabilirsin. KVKK 11. maddedeki haklarını (bilgi isteme, düzeltme, silme, itiraz ve diğerleri) kullanmak için mağaza sayfasındaki destek e-postasına yazabilirsin; başvurular en geç 30 gün içinde ücretsiz yanıtlanır. Aydınlatma metninin tamamı: omerozmen0894.github.io/kvkk.html',
+      'Kişisel verilerin 6698 sayılı KVKK kapsamında yukarıdaki amaçlarla işlenir. Hukuki sebepler: hizmetin sunulması (sözleşme), meşru menfaat (güvenlik, hata ayıklama, kişiselleştirilmemiş reklam) ve kişiselleştirilmiş reklam için açık rızan. Veriler, hizmet sağlayıcıların (Google, Apple) yurt dışındaki sunucularına aktarılır. Kişiselleştirilmiş reklam iznini Android\'de Ayarlar > Gizlilik, iOS\'ta telefonun Ayarlar > Gizlilik ve Güvenlik > Takip bölümünden geri alabilirsin. KVKK 11. maddedeki haklarını (bilgi isteme, düzeltme, silme, itiraz ve diğerleri) kullanmak için info@innovaciontec.com adresine yazabilirsin; başvurular en geç 30 gün içinde ücretsiz yanıtlanır. Aydınlatma metninin tamamı: innovaciontec.com/mobil-oyunlar/kvkk',
     ),
     ('Çocuklar', 'Wrap Maze 13 yaşından küçük çocuklara yönelik değildir.'),
     (
       'Silme ve iletişim',
-      'Hesabını Ayarlar > Hesabı sil ile kalıcı olarak silebilirsin. Sorular için mağaza sayfasındaki destek e-postasına yazabilirsin.',
+      'Hesabını Ayarlar > Hesabı sil ile kalıcı olarak silebilirsin. Sorular ve silme talepleri için: info@innovaciontec.com',
     ),
   ];
 
@@ -63,12 +63,12 @@ class PrivacyPolicyScreen extends StatelessWidget {
     ),
     (
       'Türkiye (KVKK)',
-      'Personal data is processed under Law No. 6698 (KVKK) for the purposes above. Legal grounds: providing the service (contract), legitimate interest (security, debugging, non-personalised ads) and, for personalised ads, your explicit consent. Data is transferred to the service providers\' (Google, Apple) servers abroad. Withdraw consent for personalised ads under Settings > Privacy on Android, or in the phone\'s Settings > Privacy & Security > Tracking on iOS. To use your rights under Article 11 (information, correction, deletion, objection and more), write to the support email on the store page; requests are answered free of charge within 30 days. Full notice: omerozmen0894.github.io/kvkk.html',
+      'Personal data is processed under Law No. 6698 (KVKK) for the purposes above. Legal grounds: providing the service (contract), legitimate interest (security, debugging, non-personalised ads) and, for personalised ads, your explicit consent. Data is transferred to the service providers\' (Google, Apple) servers abroad. Withdraw consent for personalised ads under Settings > Privacy on Android, or in the phone\'s Settings > Privacy & Security > Tracking on iOS. To use your rights under Article 11 (information, correction, deletion, objection and more), write to info@innovaciontec.com; requests are answered free of charge within 30 days. Full notice: innovaciontec.com/mobil-oyunlar/kvkk',
     ),
     ('Children', 'Wrap Maze is not directed to children under 13.'),
     (
       'Deletion and contact',
-      'Delete your account for good under Settings > Delete account. For questions, write to the support email on the store page.',
+      'Delete your account for good under Settings > Delete account. For questions and deletion requests: info@innovaciontec.com',
     ),
   ];
 
