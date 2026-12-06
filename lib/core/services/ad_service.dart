@@ -4,6 +4,7 @@ import 'dart:math' as math;
 
 import 'package:app_tracking_transparency/app_tracking_transparency.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -47,9 +48,15 @@ class WmAdIds {
   }
 }
 
-/// Google Mobile Ads with the UMP consent flow (GDPR / KVKK), the iOS
-/// tracking prompt, a rewarded ad kept ready and a capped interstitial that
-/// only appears between levels.
+/// Google Mobile Ads with the UMP consent flow (GDPR), the KVKK choice for
+/// Türkiye, the iOS tracking prompt, a rewarded ad kept ready and a capped
+/// interstitial that only appears between levels.
+///
+/// KVKK: Google's consent form only covers the EEA, the UK and Switzerland.
+/// Players in Türkiye get personalised ads only with explicit consent: on
+/// Android the game asks once (and Settings > Privacy can change it), on iOS
+/// the system tracking prompt is the consent. Otherwise ads are requested
+/// non-personalised.
 class AdService extends ChangeNotifier {
   AdService._();
 
@@ -57,6 +64,19 @@ class AdService extends ChangeNotifier {
 
   static bool get supported =>
       !kIsWeb && (Platform.isAndroid || Platform.isIOS);
+
+  static const _kvkkKey = 'wm_kvkk_personalized_ads';
+
+  /// Whether the device settings point to Türkiye: the region of the system
+  /// locale (`tr_TR`, `en_TR`) or Turkish among the preferred languages.
+  @visibleForTesting
+  static bool isTurkey(String localeName, List<Locale> locales) {
+    final parts = localeName.toLowerCase().split(RegExp(r'[-_.@]'));
+    if (parts.first == 'tr' || (parts.length > 1 && parts[1] == 'tr')) {
+      return true;
+    }
+    return locales.any((l) => l.languageCode == 'tr' || l.countryCode == 'TR');
+  }
 
   bool _started = false;
   bool _canRequestAds = false;
@@ -71,9 +91,30 @@ class AdService extends ChangeNotifier {
   int _winsSinceInterstitial = 0;
   DateTime? _lastFullScreenAd;
   final DateTime _sessionStart = DateTime.now();
+  bool _kvkkRegion = false;
+  bool? _kvkkConsent;
+  bool _trackingAuthorized = false;
 
   bool get rewardedReady => _rewarded != null;
   bool get privacyOptionsRequired => _privacyOptionsRequired;
+
+  /// True for players in Türkiye who are not covered by Google's form.
+  bool get kvkkApplies => _kvkkRegion;
+
+  /// The answer to the in-app question; null while not asked.
+  bool? get kvkkConsent => _kvkkConsent;
+
+  /// The personalised-ads switch in Settings. Android only: on iOS the
+  /// choice is the system tracking setting.
+  bool get kvkkSwitchVisible => _kvkkRegion && !Platform.isIOS;
+
+  bool get _personalized {
+    if (!_kvkkRegion) return true;
+    if (Platform.isIOS) return _trackingAuthorized;
+    return _kvkkConsent == true;
+  }
+
+  AdRequest get _adRequest => AdRequest(nonPersonalizedAds: !_personalized);
 
   /// Premium / "remove ads" owners get no interstitials. Rewarded ads stay,
   /// because the player chooses them.
@@ -85,12 +126,20 @@ class AdService extends ChangeNotifier {
     }
   }
 
-  Future<void> initialize() async {
+  /// [askKvkk] asks a player in Türkiye about personalised ads and returns
+  /// the answer (null when there was none).
+  Future<void> initialize({Future<bool?> Function()? askKvkk}) async {
     if (_started || !supported) return;
     _started = true;
     try {
       await _gatherConsent();
-      if (Platform.isIOS) await _requestTracking();
+      await _checkKvkk();
+      if (Platform.isIOS) {
+        await _requestTracking();
+      } else if (_kvkkRegion && _kvkkConsent == null && askKvkk != null) {
+        final answer = await askKvkk();
+        if (answer != null) await setKvkkConsent(answer);
+      }
       _canRequestAds = await ConsentInformation.instance.canRequestAds();
       if (!_canRequestAds) return;
       await MobileAds.instance.initialize();
@@ -136,13 +185,55 @@ class AdService extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> _checkKvkk() async {
+    try {
+      final status = await ConsentInformation.instance.getConsentStatus();
+      final googleAsks = status == ConsentStatus.required ||
+          status == ConsentStatus.obtained;
+      _kvkkRegion = !googleAsks &&
+          isTurkey(Platform.localeName,
+              WidgetsBinding.instance.platformDispatcher.locales);
+      final prefs = await SharedPreferences.getInstance();
+      _kvkkConsent = prefs.getBool(_kvkkKey);
+    } catch (_) {}
+    notifyListeners();
+  }
+
+  /// Saves the KVKK choice; ads already loaded with the old one are reloaded.
+  Future<void> setKvkkConsent(bool allow) async {
+    final changed = _kvkkConsent != allow;
+    _kvkkConsent = allow;
+    notifyListeners();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_kvkkKey, allow);
+    } catch (_) {}
+    if (!changed || !_canRequestAds) return;
+    _rewarded?.dispose();
+    _rewarded = null;
+    _interstitial?.dispose();
+    _interstitial = null;
+    notifyListeners();
+    _loadRewarded();
+    _loadInterstitial();
+  }
+
   Future<void> _requestTracking() async {
     try {
-      final status = await AppTrackingTransparency.trackingAuthorizationStatus;
+      var status = await AppTrackingTransparency.trackingAuthorizationStatus;
       if (status == TrackingStatus.notDetermined) {
+        // iOS only shows the prompt while the app is active.
+        for (var i = 0;
+            i < 20 &&
+                WidgetsBinding.instance.lifecycleState !=
+                    AppLifecycleState.resumed;
+            i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 250));
+        }
         await Future<void>.delayed(const Duration(milliseconds: 500));
-        await AppTrackingTransparency.requestTrackingAuthorization();
+        status = await AppTrackingTransparency.requestTrackingAuthorization();
       }
+      _trackingAuthorized = status == TrackingStatus.authorized;
     } catch (_) {}
   }
 
@@ -167,7 +258,7 @@ class AdService extends ChangeNotifier {
     _loadingRewarded = true;
     RewardedAd.load(
       adUnitId: id,
-      request: const AdRequest(),
+      request: _adRequest,
       rewardedAdLoadCallback: RewardedAdLoadCallback(
         onAdLoaded: (ad) {
           _loadingRewarded = false;
@@ -200,7 +291,7 @@ class AdService extends ChangeNotifier {
     _loadingInterstitial = true;
     InterstitialAd.load(
       adUnitId: id,
-      request: const AdRequest(),
+      request: _adRequest,
       adLoadCallback: InterstitialAdLoadCallback(
         onAdLoaded: (ad) {
           _loadingInterstitial = false;

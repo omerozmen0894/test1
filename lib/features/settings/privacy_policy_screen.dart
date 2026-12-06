@@ -19,7 +19,7 @@ class PrivacyPolicyScreen extends StatelessWidget {
     ),
     (
       'Reklamlar (Google AdMob)',
-      'Oyun ücretsiz kalsın diye isteğe bağlı ödüllü reklamlar ve bölüm aralarında sınırlı sayıda geçiş reklamı gösterilir. Google; reklam kimliği, cihaz ve uygulama bilgileri, IP adresinden çıkarılan yaklaşık konum ve reklam etkileşimleri gibi verileri reklamları göstermek, ölçmek ve izin verdiysen kişiselleştirmek için işleyebilir. Avrupa\'daki kullanıcılardan izin alınır; tercihini Ayarlar > Gizlilik seçenekleri\'nden değiştirebilirsin. iOS\'ta takip izni vermezsen kişiselleştirilmemiş reklam görürsün. Reklamlar aile dostu içerikle sınırlıdır. Ayrıntı: policies.google.com/technologies/partner-sites',
+      'Oyun ücretsiz kalsın diye isteğe bağlı ödüllü reklamlar ve bölüm aralarında sınırlı sayıda geçiş reklamı gösterilir. Google; reklam kimliği, cihaz ve uygulama bilgileri, IP adresinden çıkarılan yaklaşık konum ve reklam etkileşimleri gibi verileri reklamları göstermek, ölçmek ve izin verdiysen kişiselleştirmek için işleyebilir. Avrupa\'daki kullanıcılardan Google\'ın formuyla, Türkiye\'deki kullanıcılardan uygulamada izin alınır; tercihini Ayarlar > Gizlilik bölümünden değiştirebilirsin. iOS\'ta takip izni vermezsen kişiselleştirilmemiş reklam görürsün. Reklamlar aile dostu içerikle sınırlıdır. Ayrıntı: policies.google.com/technologies/partner-sites',
     ),
     (
       'Satın almalar',
@@ -29,10 +29,14 @@ class PrivacyPolicyScreen extends StatelessWidget {
       'Paylaşım',
       'Kişisel veriler satılmaz. Yalnızca gereken hizmet sağlayıcılarla (Google Firebase, Google AdMob, Apple ve Google ödeme sistemleri) bu amaçlarla paylaşılır.',
     ),
+    (
+      'KVKK (Türkiye)',
+      'Kişisel verilerin 6698 sayılı KVKK kapsamında yukarıdaki amaçlarla işlenir. Hukuki sebepler: hizmetin sunulması (sözleşme), meşru menfaat (güvenlik, hata ayıklama, kişiselleştirilmemiş reklam) ve kişiselleştirilmiş reklam için açık rızan. Veriler, hizmet sağlayıcıların (Google, Apple) yurt dışındaki sunucularına aktarılır. Kişiselleştirilmiş reklam iznini Android\'de Ayarlar > Gizlilik, iOS\'ta telefonun Ayarlar > Gizlilik ve Güvenlik > Takip bölümünden geri alabilirsin. KVKK 11. maddedeki haklarını (bilgi isteme, düzeltme, silme, itiraz ve diğerleri) kullanmak için info@innovaciontec.com adresine yazabilirsin; başvurular en geç 30 gün içinde ücretsiz yanıtlanır. Aydınlatma metninin tamamı: innovaciontec.com/mobil-oyunlar/kvkk',
+    ),
     ('Çocuklar', 'Wrap Maze 13 yaşından küçük çocuklara yönelik değildir.'),
     (
       'Silme ve iletişim',
-      'Hesabını Ayarlar > Hesabı sil ile kalıcı olarak silebilirsin. Sorular için mağaza sayfasındaki destek e-postasına yazabilirsin.',
+      'Hesabını Ayarlar > Hesabı sil ile kalıcı olarak silebilirsin. Sorular ve silme talepleri için: info@innovaciontec.com',
     ),
   ];
 
@@ -47,7 +51,7 @@ class PrivacyPolicyScreen extends StatelessWidget {
     ),
     (
       'Ads (Google AdMob)',
-      'To keep the game free it shows optional rewarded ads and a limited number of interstitial ads between levels. Google may process the advertising ID, device and app information, approximate location from the IP address and ad interactions to serve, measure and, with your permission, personalise ads. Users in Europe are asked for consent; change it any time under Settings > Privacy options. On iOS, if you do not allow tracking you get non-personalised ads. Ads are limited to family-friendly content. Details: policies.google.com/technologies/partner-sites',
+      'To keep the game free it shows optional rewarded ads and a limited number of interstitial ads between levels. Google may process the advertising ID, device and app information, approximate location from the IP address and ad interactions to serve, measure and, with your permission, personalise ads. Users in Europe are asked with Google\'s form and users in Türkiye in the app; change it any time under Settings > Privacy. On iOS, if you do not allow tracking you get non-personalised ads. Ads are limited to family-friendly content. Details: policies.google.com/technologies/partner-sites',
     ),
     (
       'Purchases',
@@ -57,10 +61,14 @@ class PrivacyPolicyScreen extends StatelessWidget {
       'Sharing',
       'Personal data is not sold. It is shared only with the service providers the app needs (Google Firebase, Google AdMob, Apple and Google payment systems) for these purposes.',
     ),
+    (
+      'Türkiye (KVKK)',
+      'Personal data is processed under Law No. 6698 (KVKK) for the purposes above. Legal grounds: providing the service (contract), legitimate interest (security, debugging, non-personalised ads) and, for personalised ads, your explicit consent. Data is transferred to the service providers\' (Google, Apple) servers abroad. Withdraw consent for personalised ads under Settings > Privacy on Android, or in the phone\'s Settings > Privacy & Security > Tracking on iOS. To use your rights under Article 11 (information, correction, deletion, objection and more), write to info@innovaciontec.com; requests are answered free of charge within 30 days. Full notice: innovaciontec.com/mobil-oyunlar/kvkk',
+    ),
     ('Children', 'Wrap Maze is not directed to children under 13.'),
     (
       'Deletion and contact',
-      'Delete your account for good under Settings > Delete account. For questions, write to the support email on the store page.',
+      'Delete your account for good under Settings > Delete account. For questions and deletion requests: info@innovaciontec.com',
     ),
   ];
 
@@ -79,8 +87,8 @@ class PrivacyPolicyScreen extends StatelessWidget {
             children: [
               Text(
                 tr
-                    ? 'Wrap Maze gizlilik politikası · 5 Aralık 2026'
-                    : 'Wrap Maze privacy policy · December 5, 2026',
+                    ? 'Wrap Maze gizlilik politikası · 6 Aralık 2026'
+                    : 'Wrap Maze privacy policy · December 6, 2026',
                 style: GameText.body(12.5, color: GameColors.textMuted),
               ),
               const SizedBox(height: 12),

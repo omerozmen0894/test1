@@ -11,6 +11,7 @@ Kodda hazır olanlar:
   - Reklam içeriği aile dostu (PG) ile sınırlı. Seçim penceresi açıkken bölüm süresi durur.
 - Avrupa / KVKK izin formu (Google UMP) ve Ayarlar > Gizlilik > "Gizlilik seçenekleri".
 - iOS takip izni (ATT) penceresi.
+- **KVKK (Türkiye):** Google'ın izin formu yalnızca Avrupa'da çıkar. Türkiye'deki oyunculara Android'de bir kez "Kişiselleştirilmiş reklam" izni sorulur ("İzin ver" / "İzin verme" eşit seçenekler). Ayarlar > Gizlilik'teki düğmeyle değiştirilebilir. iOS'ta izin, takip (ATT) penceresidir. İzin yoksa reklamlar kişiselleştirilmeden istenir. Uygulama içi gizlilik metninde KVKK bölümü var; tam metin: `https://innovaciontec.com/mobil-oyunlar/kvkk/`.
 - Mağaza ekranı:
   - Ayarlar > Mağaza'dan ya da ana ekrandaki jeton göstergesine dokunarak açılır.
   - İçinde Premium, Reklamsız, ipucu ve jeton paketleri, ücretsiz jeton ve "Satın alımları geri yükle" var.
@@ -68,9 +69,13 @@ Senin yapman gerekenler aşağıda. Kimlikleri bana gönderdiğinde koda ben ekl
 - Aygıt Kimliği, Reklam Verileri ve Yaklaşık Konum: üçüncü taraf reklamcılık.
 - Çökme ve Performans Verileri: uygulama işlevselliği.
 
-**Gizlilik politikası adresi**:
-- `docs/privacy-policy.html` dosyasını yayınla. Örneğin GitHub > Settings > Pages > "Deploy from branch: main /docs" ile `https://omerozmen0894.github.io/test1/privacy-policy.html` adresinde çıkar; bu, deponun herkese açık olmasını gerektirir.
-- Bu adresi iki mağazada "Gizlilik politikası URL'si" olarak gir.
+**Web sitesi (innovaciontec.com)**:
+- Sayfalar "Innovaciontec Mobil Oyunlar" WordPress eklentisiyle gelir (Araçlar > Mobil Oyunlar).
+- Gizlilik politikası URL'si: `https://innovaciontec.com/mobil-oyunlar/wrap-maze-gizlilik-politikasi/`
+- Hesap silme URL'si (Play > Veri güvenliği): `https://innovaciontec.com/mobil-oyunlar/wrap-maze-hesap-silme/`
+- KVKK aydınlatma metni: `https://innovaciontec.com/mobil-oyunlar/kvkk/`
+- Web sitesi / pazarlama URL'si: `https://innovaciontec.com` (AdMob app-ads.txt'yi buradan okur: `https://innovaciontec.com/app-ads.txt`).
+- `docs/privacy-policy.html` yalnızca yedek kopyadır.
 
 ## 4. iOS için SKAdNetwork
 

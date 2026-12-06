@@ -328,6 +328,29 @@ class SettingsScreen extends ConsumerWidget {
                                     )
                                   : const SizedBox.shrink(),
                         ),
+                        ListenableBuilder(
+                          listenable: AdService.instance,
+                          builder: (context, _) => AdService
+                                  .instance.kvkkSwitchVisible
+                              ? Column(
+                                  children: [
+                                    _ToggleRow(
+                                      icon: Icons.ads_click_rounded,
+                                      color: GameColors.cyan,
+                                      title: _tr(
+                                          context,
+                                          'Kişiselleştirilmiş reklamlar',
+                                          'Personalised ads'),
+                                      value:
+                                          AdService.instance.kvkkConsent == true,
+                                      onChanged: (v) => AdService.instance
+                                          .setKvkkConsent(v),
+                                    ),
+                                    const _RowDivider(),
+                                  ],
+                                )
+                              : const SizedBox.shrink(),
+                        ),
                         _SettingsRow(
                           icon: Icons.privacy_tip_outlined,
                           color: GameColors.sky,
