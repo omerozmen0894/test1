@@ -27,6 +27,7 @@ import 'core/ui/game_theme.dart';
 import 'core/ui/game_widgets.dart';
 import 'firebase_options.dart';
 import 'features/auth/auth_screen.dart';
+import 'features/settings/kvkk_consent_dialog.dart';
 
 var _appStarted = false;
 
@@ -110,6 +111,8 @@ class _App extends ConsumerStatefulWidget {
 }
 
 class _AppState extends ConsumerState<_App> {
+  final _navigatorKey = GlobalKey<NavigatorState>();
+
   @override
   void initState() {
     super.initState();
@@ -129,8 +132,15 @@ class _AppState extends ConsumerState<_App> {
     } catch (_) {}
     unawaited(_migrateHintPerk());
     try {
-      await ref.read(adServiceProvider).initialize();
+      await ref.read(adServiceProvider).initialize(askKvkk: _askKvkk);
     } catch (_) {}
+  }
+
+  /// The KVKK question about personalised ads (players in Türkiye).
+  Future<bool?> _askKvkk() async {
+    final context = _navigatorKey.currentContext;
+    if (context == null || !context.mounted) return null;
+    return showKvkkConsentDialog(context);
   }
 
   /// Puts a store purchase into the current player's game.
@@ -175,6 +185,7 @@ class _AppState extends ConsumerState<_App> {
     GameHaptics.enabled = haptics;
     final theme = buildGameTheme();
     return MaterialApp(
+      navigatorKey: _navigatorKey,
       title: 'Wrap Maze',
       debugShowCheckedModeBanner: false,
       locale: languageCode == null ? null : Locale(languageCode),

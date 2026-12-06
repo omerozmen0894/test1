@@ -1,3 +1,5 @@
+import 'dart:ui' show Locale;
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wrap_maze/core/services/ad_service.dart';
@@ -31,6 +33,29 @@ void main() {
     await AdRewards.markUsed('hint');
     expect(await AdRewards.canUse('hint', 1), isFalse);
     expect(await AdRewards.canUse('continue', 1), isTrue);
+  });
+
+  test('KVKK applies to Türkiye by device locale', () {
+    expect(AdService.isTurkey('tr_TR', const []), isTrue);
+    expect(AdService.isTurkey('en_TR', const []), isTrue);
+    expect(AdService.isTurkey('tr', const []), isTrue);
+    expect(AdService.isTurkey('en_US', const [Locale('en', 'US')]), isFalse);
+    expect(AdService.isTurkey('de_DE.UTF-8', const [Locale('de', 'DE')]),
+        isFalse);
+    expect(
+        AdService.isTurkey('en_US', const [Locale('en', 'US'), Locale('tr')]),
+        isTrue);
+    expect(AdService.isTurkey('en_GB', const [Locale('en', 'TR')]), isTrue);
+  });
+
+  test('the KVKK choice is saved and can be changed', () async {
+    final prefs = await SharedPreferences.getInstance();
+    await AdService.instance.setKvkkConsent(false);
+    expect(AdService.instance.kvkkConsent, isFalse);
+    expect(prefs.getBool('wm_kvkk_personalized_ads'), isFalse);
+    await AdService.instance.setKvkkConsent(true);
+    expect(AdService.instance.kvkkConsent, isTrue);
+    expect(prefs.getBool('wm_kvkk_personalized_ads'), isTrue);
   });
 
   test('no ads off mobile', () async {

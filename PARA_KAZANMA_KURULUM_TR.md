@@ -11,6 +11,7 @@ Kodda hazır olanlar:
   - Reklam içeriği aile dostu (PG) ile sınırlı. Seçim penceresi açıkken bölüm süresi durur.
 - Avrupa / KVKK izin formu (Google UMP) ve Ayarlar > Gizlilik > "Gizlilik seçenekleri".
 - iOS takip izni (ATT) penceresi.
+- **KVKK (Türkiye):** Google'ın izin formu yalnızca Avrupa'da çıkar. Türkiye'deki oyunculara Android'de bir kez "Kişiselleştirilmiş reklam" izni sorulur ("İzin ver" / "İzin verme" eşit seçenekler). Ayarlar > Gizlilik'teki düğmeyle değiştirilebilir. iOS'ta izin, takip (ATT) penceresidir. İzin yoksa reklamlar kişiselleştirilmeden istenir. Uygulama içi gizlilik metninde KVKK bölümü var; tam metin: `https://omerozmen0894.github.io/kvkk.html`.
 - Mağaza ekranı:
   - Ayarlar > Mağaza'dan ya da ana ekrandaki jeton göstergesine dokunarak açılır.
   - İçinde Premium, Reklamsız, ipucu ve jeton paketleri, ücretsiz jeton ve "Satın alımları geri yükle" var.
