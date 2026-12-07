@@ -58,8 +58,19 @@ android {
             if (keystorePropertiesFile.exists()) {
                 signingConfig = signingConfigs.getByName("release")
             }
+            // Keeps what libraries create by reflection (see proguard-rules.pro).
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
         }
     }
+}
+
+dependencies {
+    // Google Mobile Ads asks for WorkManager 2.7.0, whose shrinker rules are
+    // too weak for R8 full mode: 1.4.0 (70) crashed on launch. 2.10 has them.
+    implementation("androidx.work:work-runtime:2.10.5")
 }
 
 kotlin {
